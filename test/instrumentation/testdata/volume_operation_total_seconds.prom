@@ -1,0 +1,18 @@
+# HELP volume_operation_total_seconds [BETA] Storage operation end to end duration in seconds
+# TYPE volume_operation_total_seconds histogram
+volume_operation_total_seconds_bucket{operation_name="mount_volume",plugin_name="kubernetes.io/fake-plugin",le="0.1"} 0
+volume_operation_total_seconds_bucket{operation_name="mount_volume",plugin_name="kubernetes.io/fake-plugin",le="0.25"} 0
+volume_operation_total_seconds_bucket{operation_name="mount_volume",plugin_name="kubernetes.io/fake-plugin",le="0.5"} 1
+volume_operation_total_seconds_bucket{operation_name="mount_volume",plugin_name="kubernetes.io/fake-plugin",le="1"} 1
+volume_operation_total_seconds_bucket{operation_name="mount_volume",plugin_name="kubernetes.io/fake-plugin",le="2.5"} 1
+volume_operation_total_seconds_bucket{operation_name="mount_volume",plugin_name="kubernetes.io/fake-plugin",le="5"} 1
+volume_operation_total_seconds_bucket{operation_name="mount_volume",plugin_name="kubernetes.io/fake-plugin",le="10"} 1
+volume_operation_total_seconds_bucket{operation_name="mount_volume",plugin_name="kubernetes.io/fake-plugin",le="15"} 1
+volume_operation_total_seconds_bucket{operation_name="mount_volume",plugin_name="kubernetes.io/fake-plugin",le="25"} 1
+volume_operation_total_seconds_bucket{operation_name="mount_volume",plugin_name="kubernetes.io/fake-plugin",le="50"} 1
+volume_operation_total_seconds_bucket{operation_name="mount_volume",plugin_name="kubernetes.io/fake-plugin",le="120"} 1
+volume_operation_total_seconds_bucket{operation_name="mount_volume",plugin_name="kubernetes.io/fake-plugin",le="300"} 1
+volume_operation_total_seconds_bucket{operation_name="mount_volume",plugin_name="kubernetes.io/fake-plugin",le="600"} 1
+volume_operation_total_seconds_bucket{operation_name="mount_volume",plugin_name="kubernetes.io/fake-plugin",le="+Inf"} 1
+volume_operation_total_seconds_sum{operation_name="mount_volume",plugin_name="kubernetes.io/fake-plugin"} 0.5
+volume_operation_total_seconds_count{operation_name="mount_volume",plugin_name="kubernetes.io/fake-plugin"} 1
