@@ -51,6 +51,10 @@ const (
 	controllerName = "endpointslice-controller.k8s.io"
 )
 
+func init() {
+	metrics.RegisterMetrics()
+}
+
 func expectAction(t *testing.T, actions []k8stesting.Action, index int, verb, resource string) {
 	t.Helper()
 	if len(actions) <= index {
@@ -1347,6 +1351,164 @@ func TestReconcileEndpointSlicesMetrics(t *testing.T) {
 	expectMetrics(t, expectedMetrics{desiredSlices: 1, actualSlices: 1, desiredEndpoints: 10, addedPerSync: 20, removedPerSync: 10, numCreated: 1, numUpdated: 1, numDeleted: 0, slicesChangedPerSync: 2})
 }
 
+func TestReconcileEndpointSlicesMetrics_EndpointsAddedPerSync_CollectAndCompare(t *testing.T) {
+	setupMetrics()
+	t.Cleanup(setupMetrics)
+
+	client := newClientset()
+	namespace := "test"
+	svc, endpointMeta := newServiceAndEndpointMeta("foo", namespace)
+
+	keepPod := newPod(1, namespace, true, 1, false)
+	newDesiredPod := newPod(2, namespace, true, 1, false)
+
+	// Existing slice has one endpoint that should remain. Reconcile should add exactly 1 endpoint.
+	existingSlice := newEmptyEndpointSlice(1, namespace, endpointMeta, svc)
+	existingSlice.Endpoints = []discovery.Endpoint{
+		podToEndpoint(keepPod, &corev1.Node{}, &svc, discovery.AddressTypeIPv4),
+	}
+	createdSlice, err := client.DiscoveryV1().EndpointSlices(namespace).Create(context.TODO(), existingSlice, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatalf("Expected no error creating EndpointSlice, got: %v", err)
+	}
+
+	r := newReconciler(client, []*corev1.Node{{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}}, defaultMaxEndpointsPerSlice)
+	reconcileHelper(t, r, &svc, []*corev1.Pod{keepPod, newDesiredPod}, []*discovery.EndpointSlice{createdSlice}, time.Now())
+
+	want := `
+# HELP endpoint_slice_controller_endpoints_added_per_sync [BETA] Number of endpoints added on each Service sync
+# TYPE endpoint_slice_controller_endpoints_added_per_sync histogram
+endpoint_slice_controller_endpoints_added_per_sync_bucket{le="2"} 1
+endpoint_slice_controller_endpoints_added_per_sync_bucket{le="4"} 1
+endpoint_slice_controller_endpoints_added_per_sync_bucket{le="8"} 1
+endpoint_slice_controller_endpoints_added_per_sync_bucket{le="16"} 1
+endpoint_slice_controller_endpoints_added_per_sync_bucket{le="32"} 1
+endpoint_slice_controller_endpoints_added_per_sync_bucket{le="64"} 1
+endpoint_slice_controller_endpoints_added_per_sync_bucket{le="128"} 1
+endpoint_slice_controller_endpoints_added_per_sync_bucket{le="256"} 1
+endpoint_slice_controller_endpoints_added_per_sync_bucket{le="512"} 1
+endpoint_slice_controller_endpoints_added_per_sync_bucket{le="1024"} 1
+endpoint_slice_controller_endpoints_added_per_sync_bucket{le="2048"} 1
+endpoint_slice_controller_endpoints_added_per_sync_bucket{le="4096"} 1
+endpoint_slice_controller_endpoints_added_per_sync_bucket{le="8192"} 1
+endpoint_slice_controller_endpoints_added_per_sync_bucket{le="16384"} 1
+endpoint_slice_controller_endpoints_added_per_sync_bucket{le="32768"} 1
+endpoint_slice_controller_endpoints_added_per_sync_bucket{le="+Inf"} 1
+endpoint_slice_controller_endpoints_added_per_sync_sum 1
+endpoint_slice_controller_endpoints_added_per_sync_count 1
+`
+
+	if err := testutil.CollectAndCompare(metrics.EndpointsAddedPerSync, strings.NewReader(want), "endpoint_slice_controller_endpoints_added_per_sync"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReconcileEndpointSlicesMetrics_EndpointsRemovedPerSync_CollectAndCompare(t *testing.T) {
+	setupMetrics()
+	t.Cleanup(setupMetrics)
+
+	client := newClientset()
+	namespace := "test"
+	svc, endpointMeta := newServiceAndEndpointMeta("foo", namespace)
+
+	stalePod := newPod(0, namespace, true, 1, false)
+	keepPod := newPod(1, namespace, true, 1, false)
+
+	// Existing slice has one stale endpoint and one endpoint that should remain.
+	// Reconcile should remove exactly 1 endpoint.
+	existingSlice := newEmptyEndpointSlice(1, namespace, endpointMeta, svc)
+	existingSlice.Endpoints = []discovery.Endpoint{
+		podToEndpoint(stalePod, &corev1.Node{}, &svc, discovery.AddressTypeIPv4),
+		podToEndpoint(keepPod, &corev1.Node{}, &svc, discovery.AddressTypeIPv4),
+	}
+	createdSlice, err := client.DiscoveryV1().EndpointSlices(namespace).Create(context.TODO(), existingSlice, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatalf("Expected no error creating EndpointSlice, got: %v", err)
+	}
+
+	r := newReconciler(client, []*corev1.Node{{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}}, defaultMaxEndpointsPerSlice)
+	reconcileHelper(t, r, &svc, []*corev1.Pod{keepPod}, []*discovery.EndpointSlice{createdSlice}, time.Now())
+
+	want := `
+# HELP endpoint_slice_controller_endpoints_removed_per_sync [BETA] Number of endpoints removed on each Service sync
+# TYPE endpoint_slice_controller_endpoints_removed_per_sync histogram
+endpoint_slice_controller_endpoints_removed_per_sync_bucket{le="2"} 1
+endpoint_slice_controller_endpoints_removed_per_sync_bucket{le="4"} 1
+endpoint_slice_controller_endpoints_removed_per_sync_bucket{le="8"} 1
+endpoint_slice_controller_endpoints_removed_per_sync_bucket{le="16"} 1
+endpoint_slice_controller_endpoints_removed_per_sync_bucket{le="32"} 1
+endpoint_slice_controller_endpoints_removed_per_sync_bucket{le="64"} 1
+endpoint_slice_controller_endpoints_removed_per_sync_bucket{le="128"} 1
+endpoint_slice_controller_endpoints_removed_per_sync_bucket{le="256"} 1
+endpoint_slice_controller_endpoints_removed_per_sync_bucket{le="512"} 1
+endpoint_slice_controller_endpoints_removed_per_sync_bucket{le="1024"} 1
+endpoint_slice_controller_endpoints_removed_per_sync_bucket{le="2048"} 1
+endpoint_slice_controller_endpoints_removed_per_sync_bucket{le="4096"} 1
+endpoint_slice_controller_endpoints_removed_per_sync_bucket{le="8192"} 1
+endpoint_slice_controller_endpoints_removed_per_sync_bucket{le="16384"} 1
+endpoint_slice_controller_endpoints_removed_per_sync_bucket{le="32768"} 1
+endpoint_slice_controller_endpoints_removed_per_sync_bucket{le="+Inf"} 1
+endpoint_slice_controller_endpoints_removed_per_sync_sum 1
+endpoint_slice_controller_endpoints_removed_per_sync_count 1
+`
+
+	if err := testutil.CollectAndCompare(metrics.EndpointsRemovedPerSync, strings.NewReader(want), "endpoint_slice_controller_endpoints_removed_per_sync"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReconcileEndpointSlicesMetrics_GaugeUpdates(t *testing.T) {
+	client := newClientset()
+	namespace := "test"
+	svc, _ := newServiceAndEndpointMeta("foo", namespace)
+
+	r := newReconciler(client, []*corev1.Node{{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}}, defaultMaxEndpointsPerSlice)
+
+	// Establish a deterministic baseline (no endpoints and trafficDistribution=nil).
+	reconcileHelper(t, r, &svc, []*corev1.Pod{}, []*discovery.EndpointSlice{}, time.Now())
+	baselineSlices := fetchEndpointSlices(t, client, namespace)
+	if len(baselineSlices) != 1 {
+		t.Fatalf("expected 1 baseline EndpointSlice, got %d", len(baselineSlices))
+	}
+
+	endpointsDesiredBefore, err := testutil.GetGaugeMetricValue(metrics.EndpointsDesired.WithLabelValues())
+	handleErr(t, err, "endpoints_desired")
+	numEndpointSlicesBefore, err := testutil.GetGaugeMetricValue(metrics.NumEndpointSlices.WithLabelValues())
+	handleErr(t, err, "num_endpoint_slices")
+	desiredEndpointSlicesBefore, err := testutil.GetGaugeMetricValue(metrics.DesiredEndpointSlices.WithLabelValues())
+	handleErr(t, err, "desired_endpoint_slices")
+	preferCloseServicesBefore, err := testutil.GetGaugeMetricValue(metrics.ServicesCountByTrafficDistribution.WithLabelValues(corev1.ServiceTrafficDistributionPreferClose))
+	handleErr(t, err, "services_count_by_traffic_distribution[traffic_distribution=PreferClose]")
+
+	// Drive a real reconcile path that updates gauge metrics.
+	svc.Spec.TrafficDistribution = ptr.To(corev1.ServiceTrafficDistributionPreferClose)
+	keepPod := newPod(1, namespace, true, 1, false)
+	newDesiredPod := newPod(2, namespace, true, 1, false)
+	reconcileHelper(t, r, &svc, []*corev1.Pod{keepPod, newDesiredPod}, []*discovery.EndpointSlice{&baselineSlices[0]}, time.Now())
+
+	endpointsDesiredAfter, err := testutil.GetGaugeMetricValue(metrics.EndpointsDesired.WithLabelValues())
+	handleErr(t, err, "endpoints_desired")
+	numEndpointSlicesAfter, err := testutil.GetGaugeMetricValue(metrics.NumEndpointSlices.WithLabelValues())
+	handleErr(t, err, "num_endpoint_slices")
+	desiredEndpointSlicesAfter, err := testutil.GetGaugeMetricValue(metrics.DesiredEndpointSlices.WithLabelValues())
+	handleErr(t, err, "desired_endpoint_slices")
+	preferCloseServicesAfter, err := testutil.GetGaugeMetricValue(metrics.ServicesCountByTrafficDistribution.WithLabelValues(corev1.ServiceTrafficDistributionPreferClose))
+	handleErr(t, err, "services_count_by_traffic_distribution[traffic_distribution=PreferClose]")
+
+	if got := endpointsDesiredAfter - endpointsDesiredBefore; got != 2 {
+		t.Fatalf("expected endpoints_desired delta to be 2, got %v", got)
+	}
+	if got := numEndpointSlicesAfter - numEndpointSlicesBefore; got != 0 {
+		t.Fatalf("expected num_endpoint_slices delta to be 0, got %v", got)
+	}
+	if got := desiredEndpointSlicesAfter - desiredEndpointSlicesBefore; got != 0 {
+		t.Fatalf("expected desired_endpoint_slices delta to be 0, got %v", got)
+	}
+	if got := preferCloseServicesAfter - preferCloseServicesBefore; got != 1 {
+		t.Fatalf("expected services_count_by_traffic_distribution{traffic_distribution=PreferClose} delta to be 1, got %v", got)
+	}
+}
+
 // When a Service has a non-nil deletionTimestamp we want to avoid creating any
 // new EndpointSlices but continue to allow updates and deletes through. This
 // test uses 3 EndpointSlices, 1 "to-create", 1 "to-update", and 1 "to-delete".
@@ -1418,6 +1580,7 @@ func TestReconcilerFinalizeSvcDeletionTimestamp(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			client := newClientset()
 			setupMetrics()
+			t.Cleanup(setupMetrics)
 			r := newReconciler(client, []*corev1.Node{{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}}, defaultMaxEndpointsPerSlice)
 
 			namespace := "test"
@@ -1671,6 +1834,7 @@ func TestReconcilerPodMissingNode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			client := newClientset()
 			setupMetrics()
+			t.Cleanup(setupMetrics)
 			r := newReconciler(client, tc.existingNodes, defaultMaxEndpointsPerSlice)
 			logger, _ := ktesting.NewTestContext(t)
 
@@ -1901,6 +2065,7 @@ func TestReconcileTopology(t *testing.T) {
 			logger, _ := ktesting.NewTestContext(t)
 
 			setupMetrics()
+			t.Cleanup(setupMetrics)
 			r := newReconciler(client, tc.nodes, defaultMaxEndpointsPerSlice)
 			if tc.topologyCacheEnabled {
 				r.topologyCache = topologycache.NewTopologyCache()
@@ -2163,6 +2328,7 @@ func TestReconcile_TrafficDistribution(t *testing.T) {
 			client := newClientset()
 			logger, _ := ktesting.NewTestContext(t)
 			setupMetrics()
+			t.Cleanup(setupMetrics)
 
 			r := newReconciler(client, nodes, defaultMaxEndpointsPerSlice)
 			r.preferSameTrafficDistribution = tc.preferSameFeatureGateEnabled
@@ -2215,6 +2381,7 @@ func TestReconcileHeadlessServiceNoPorts(t *testing.T) {
 	namespace := "test"
 	client := newClientset()
 	setupMetrics()
+	t.Cleanup(setupMetrics)
 
 	svc := corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{
@@ -2479,7 +2646,7 @@ func expectMetrics(t *testing.T, em expectedMetrics) {
 	handleErr(t, err, "slicesChangedPreferSameNode")
 	actualSlicesChangedPerSyncTrafficDist := actualSlicesChangedPreferClose + actualSlicesChangedPreferSameZone + actualSlicesChangedPreferSameNode
 	if actualSlicesChangedPerSyncTrafficDist != float64(em.slicesChangedPerSyncTrafficDist) {
-		t.Errorf("Expected slicesChangedPerSyncTrafficDist to be %d, got %v", em.slicesChangedPerSyncTrafficDist, actualSlicesChangedPerSyncTopology)
+		t.Errorf("Expected slicesChangedPerSyncTrafficDist to be %d, got %v", em.slicesChangedPerSyncTrafficDist, actualSlicesChangedPerSyncTrafficDist)
 	}
 
 	actualSyncSuccesses, err := testutil.GetCounterMetricValue(metrics.EndpointSliceSyncs.WithLabelValues("success"))
@@ -2513,8 +2680,9 @@ func handleErr(t *testing.T, err error, metricName string) {
 	}
 }
 
+// setupMetrics resets EndpointSlice metrics to a clean state between tests.
+// Metrics are registered once via init().
 func setupMetrics() {
-	metrics.RegisterMetrics()
 	metrics.NumEndpointSlices.Reset()
 	metrics.DesiredEndpointSlices.Reset()
 	metrics.EndpointsDesired.Reset()
