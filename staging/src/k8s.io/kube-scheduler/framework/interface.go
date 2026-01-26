@@ -717,6 +717,36 @@ type SignPlugin interface {
 	SignPod(ctx context.Context, pod *v1.Pod) ([]SignFragment, *Status)
 }
 
+type PlacementScore struct {
+	Placement *PlacementInfo
+	Score     int64
+}
+
+// PlacementScoreExtensions is an interface for Score extended functionality.
+type PlacementScoreExtensions interface {
+	// NormalizePlacementScore is called for all placement scores produced by the same plugin's "ScorePlacement"
+	// method. A successful run of NormalizePlacementScore will update the scores list and return
+	// a success status.
+	NormalizePlacementScore(ctx context.Context, state PodGroupCycleState, podGroup PodGroupInfo, placementScores []PlacementScore) *Status
+}
+
+// PlacementScorerPlugin is an interface for plugins that score feasible Placements.
+type PlacementScorerPlugin interface {
+	Plugin
+
+	// ScorePlacement calculates a score for a given Placement. This function is called in Phase 3
+	// (Placement Scoring and Selection) only for Placements that have been deemed feasible
+	// for all pods in the PodGroup during Phase 2. The PodGroupAssignment indicates the
+	// node assigned to each pod within this Placement. The returned score is a float64,
+	// with higher scores generally indicating more preferable Placements.
+	// Plugins can implement various scoring strategies, such as bin packing to minimize
+	// resource fragmentation.
+	ScorePlacement(ctx context.Context, state PodGroupCycleState, podGroup PodGroupInfo, placement *PlacementInfo, podGroupAssignments *PodGroupAssignments) (int64, *Status)
+
+	// PlacementScoreExtensions returns a PlacementScoreExtensions interface if it implements one, or nil if does not.
+	PlacementScoreExtensions() PlacementScoreExtensions
+}
+
 // Handle provides data and some tools that plugins can use. It is
 // passed to the plugin factories at the time of plugin initialization. Plugins
 // must store and use this handle to call framework functions.
