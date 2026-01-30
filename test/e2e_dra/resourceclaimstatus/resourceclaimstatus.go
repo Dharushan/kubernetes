@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package e2edra
+package resourceclaimstatus
 
 import (
 	"bytes"
@@ -31,11 +31,18 @@ import (
 	resourceapiacv1beta2 "k8s.io/client-go/applyconfigurations/resource/v1beta2"
 	draapiv1beta2 "k8s.io/dynamic-resource-allocation/api/v1beta2"
 	drautils "k8s.io/kubernetes/test/e2e/dra/utils"
+	"k8s.io/kubernetes/test/e2e_dra/dratypes"
 	"k8s.io/kubernetes/test/utils/ktesting"
 )
 
-// resourceClaimDeviceStatus corresponds to testResourceClaimDeviceStatus in test/integration/dra.
-func resourceClaimDeviceStatus(tCtx ktesting.TContext, b *drautils.Builder) upgradedTestFunc {
+func SubTest() dratypes.SubTest {
+	return dratypes.SubTest{
+		Test: test,
+	}
+}
+
+// test corresponds to testResourceClaimDeviceStatus in test/integration/dra.
+func test(tCtx ktesting.TContext, b *drautils.Builder) dratypes.UpgradedTestFunc {
 	namespace := tCtx.Namespace()
 	claimName := "claim-with-device-status"
 	claim := &resourceapiv1beta2.ResourceClaim{
@@ -189,7 +196,7 @@ func resourceClaimDeviceStatus(tCtx ktesting.TContext, b *drautils.Builder) upgr
 	tCtx.ExpectNoError(encoder.Encode(claim))
 	tCtx.Logf("Final ResourceClaim:\n%s", buffer.String())
 
-	return func(tCtx ktesting.TContext) downgradedTestFunc {
+	return func(tCtx ktesting.TContext) dratypes.DowngradedTestFunc {
 		// Update one entry, remove the other.
 		deviceStatusAC := resourceapiac.AllocatedDeviceStatus().
 			WithDriver("two").
