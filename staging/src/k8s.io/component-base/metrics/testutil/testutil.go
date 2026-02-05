@@ -19,10 +19,12 @@ package testutil
 import (
 	"fmt"
 	"io"
+	"net/http"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/common/expfmt"
 
 	apimachineryversion "k8s.io/apimachinery/pkg/version"
 	"k8s.io/component-base/metrics"
@@ -42,6 +44,18 @@ type MetricFamily = dto.MetricFamily
 // GathererFunc is a type alias which enables writing gatherers as a function in tests
 // without importing prometheus directly (https://github.com/kubernetes/kubernetes/issues/99876).
 type GathererFunc = prometheus.GathererFunc
+
+// NativeHistogramInfo contains information about native histogram data.
+type NativeHistogramInfo struct {
+	// HasNativeHistogram indicates if native histogram data is present.
+	HasNativeHistogram bool
+	// Schema is the native histogram schema value (-4 to 8 for standard schemas).
+	Schema int32
+	// PositiveSpanCount is the number of positive bucket spans.
+	PositiveSpanCount int
+	// SampleCount is the total number of observations.
+	SampleCount uint64
+}
 
 // CollectAndCompare registers the provided Collector with a newly created
 // pedantic Registry. It then does the same as GatherAndCompare, gathering the
@@ -166,4 +180,77 @@ func AssertHistogramTotalCount(t TB, name string, labelFilter map[string]string,
 			}
 		}
 	}
+}
+
+// GetNativeHistogramInfo retrieves native histogram information from a metric family.
+// It returns NativeHistogramInfo for the first matching metric with the given labels.
+// The HasNativeHistogram field will be true if native histogram data (Schema) is present.
+func GetNativeHistogramInfo(mf *dto.MetricFamily, labelFilter map[string]string) (*NativeHistogramInfo, error) {
+	if mf.GetType() != dto.MetricType_HISTOGRAM {
+		return nil, fmt.Errorf("metric %q is not a histogram", mf.GetName())
+	}
+
+	for _, m := range mf.GetMetric() {
+		if !LabelsMatch(m, labelFilter) {
+			continue
+		}
+		h := m.GetHistogram()
+		if h == nil {
+			continue
+		}
+
+		info := &NativeHistogramInfo{
+			SampleCount: h.GetSampleCount(),
+		}
+
+		// Schema is only populated for native histograms
+		if h.Schema != nil {
+			info.HasNativeHistogram = true
+			info.Schema = h.GetSchema()
+			info.PositiveSpanCount = len(h.GetPositiveSpan())
+		}
+
+		return info, nil
+	}
+	return nil, fmt.Errorf("metric %q with labels %v not found", mf.GetName(), labelFilter)
+}
+
+// ScrapeMetricsProto scrapes metrics from a URL using protobuf format.
+// This is necessary for native histograms as they are only fully exposed in protobuf format.
+// Returns a map of metric families keyed by metric name.
+func ScrapeMetricsProto(url string, client *http.Client) (map[string]*dto.MetricFamily, error) {
+	if client == nil {
+		return nil, fmt.Errorf("http client is required")
+	}
+	req, err := http.NewRequest("GET", url, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+	// Request protobuf format to get native histogram data
+	req.Header.Set("Accept", string(expfmt.NewFormat(expfmt.TypeProtoDelim)))
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+	}
+
+	// Parse protobuf format
+	decoder := expfmt.NewDecoder(resp.Body, expfmt.ResponseFormat(resp.Header))
+	result := make(map[string]*dto.MetricFamily)
+	for {
+		var mf dto.MetricFamily
+		if err := decoder.Decode(&mf); err != nil {
+			if err == io.EOF {
+				break
+			}
+			return nil, fmt.Errorf("failed to decode metric: %w", err)
+		}
+		result[mf.GetName()] = &mf
+	}
+	return result, nil
 }
