@@ -2024,8 +2024,11 @@ var _ = framework.SIGDescribe("node")(framework.WithLabel("DRA"), func() {
 		f.It("allocates devices for PodGroups", func(ctx context.Context) {
 			tCtx := f.TContext(ctx)
 
+			podGroupClaimName := "podgroup-claim"
 			claim := b.ExternalClaim()
 			pod := b.PodExternal(claim.Name)
+			pod.Spec.ResourceClaims[0].PodGroupResourceClaim = &podGroupClaimName
+			pod.Spec.ResourceClaims[0].ResourceClaimName = nil
 
 			workload := &schedulingv1alpha2.Workload{
 				ObjectMeta: metav1.ObjectMeta{
