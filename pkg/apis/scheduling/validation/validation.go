@@ -86,6 +86,7 @@ func validatePodGroupSpec(spec *scheduling.PodGroupSpec, fldPath *field.Path) fi
 		allErrs = append(allErrs, validatePodGroupTemplateRef(spec.PodGroupTemplateRef, fldPath.Child("podGroupTemplateRef"))...)
 	}
 	allErrs = append(allErrs, validatePodGroupSchedulingPolicy(&spec.SchedulingPolicy, fldPath.Child("schedulingPolicy"))...)
+	allErrs = append(allErrs, validatePodGroupResourceClaims(spec.ResourceClaims, fldPath.Child("resourceClaims"))...)
 	return allErrs
 }
 
@@ -128,6 +129,7 @@ func validatePodGroupSpecUpdate(spec, oldSpec *scheduling.PodGroupSpec, fldPath 
 		allErrs = append(allErrs, field.Required(fldPath.Child("podGroupTemplateRef"), "").MarkCoveredByDeclarative())
 	}
 	allErrs = append(allErrs, apivalidation.ValidateImmutableField(spec.SchedulingPolicy, oldSpec.SchedulingPolicy, fldPath.Child("schedulingPolicy")).WithOrigin("immutable").MarkCoveredByDeclarative()...)
+	allErrs = append(allErrs, apivalidation.ValidateImmutableField(spec.ResourceClaims, oldSpec.ResourceClaims, fldPath.Child("resourceClaims")).WithOrigin("immutable").MarkCoveredByDeclarative()...)
 	return allErrs
 }
 
@@ -207,6 +209,7 @@ func validatePodGroupTemplate(podGroupTemplate *scheduling.PodGroupTemplate, fld
 		existingPodGroupTemplates.Insert(podGroupTemplate.Name)
 	}
 	allErrs = append(allErrs, validatePodGroupSchedulingPolicy(&podGroupTemplate.SchedulingPolicy, fldPath.Child("schedulingPolicy"))...)
+	allErrs = append(allErrs, validatePodGroupResourceClaims(podGroupTemplate.ResourceClaims, fldPath.Child("resourceClaims"))...)
 	return allErrs
 }
 
@@ -252,6 +255,49 @@ func validateGangSchedulingPolicy(policy *scheduling.GangSchedulingPolicy, fldPa
 		allErrs = append(allErrs, field.Required(fldPath.Child("minCount"), "").MarkCoveredByDeclarative())
 	} else if policy.MinCount < 0 {
 		allErrs = append(allErrs, apivalidation.ValidatePositiveField(int64(policy.MinCount), fldPath.Child("minCount")).WithOrigin("minimum").MarkCoveredByDeclarative()...)
+	}
+	return allErrs
+}
+
+func validatePodGroupResourceClaims(claims []scheduling.PodGroupResourceClaim, fldPath *field.Path) field.ErrorList {
+	var allErrs field.ErrorList
+	if len(claims) > scheduling.MaxPodGroupResourceClaims {
+		allErrs = append(allErrs, field.TooMany(fldPath, len(claims), scheduling.MaxPodGroupResourceClaims)).WithOrigin("maxItems").MarkCoveredByDeclarative()
+	}
+	podGroupClaimNames := sets.New[string]()
+	for i, claim := range claims {
+		allErrs = append(allErrs, validatePodGroupResourceClaim(claim, podGroupClaimNames, fldPath.Index(i))...)
+	}
+	return allErrs
+}
+
+func validatePodGroupResourceClaim(claim scheduling.PodGroupResourceClaim, claimNames sets.Set[string], fldPath *field.Path) field.ErrorList {
+	var allErrs field.ErrorList
+	if claim.Name == "" {
+		allErrs = append(allErrs, field.Required(fldPath.Child("name"), "").MarkCoveredByDeclarative())
+	} else if claimNames.Has(claim.Name) {
+		allErrs = append(allErrs, field.Duplicate(fldPath, claim).MarkCoveredByDeclarative())
+	} else {
+		for _, err := range apivalidation.ValidateDNS1123Label(claim.Name, fldPath.Child("name")) {
+			allErrs = append(allErrs, err.MarkCoveredByDeclarative())
+		}
+		claimNames.Insert(claim.Name)
+	}
+	if claim.ResourceClaimName != nil && claim.ResourceClaimTemplateName != nil {
+		allErrs = append(allErrs, field.Invalid(fldPath, claim, "at most one of `resourceClaimName` or `resourceClaimTemplateName` may be specified").WithOrigin("union").MarkCoveredByDeclarative())
+	}
+	if claim.ResourceClaimName == nil && claim.ResourceClaimTemplateName == nil {
+		allErrs = append(allErrs, field.Invalid(fldPath, claim, "must specify one of: `resourceClaimName`, `resourceClaimTemplateName`").WithOrigin("union").MarkCoveredByDeclarative())
+	}
+	if claim.ResourceClaimName != nil {
+		for _, detail := range apivalidation.ValidateResourceClaimName(*claim.ResourceClaimName, false) {
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("resourceClaimName"), *claim.ResourceClaimName, detail).WithOrigin("format=k8s-long-name").MarkCoveredByDeclarative())
+		}
+	}
+	if claim.ResourceClaimTemplateName != nil {
+		for _, detail := range apivalidation.ValidateResourceClaimTemplateName(*claim.ResourceClaimTemplateName, false) {
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("resourceClaimTemplateName"), *claim.ResourceClaimTemplateName, detail).WithOrigin("format=k8s-long-name").MarkCoveredByDeclarative())
+		}
 	}
 	return allErrs
 }

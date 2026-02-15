@@ -18,6 +18,7 @@ package workload
 
 import (
 	"fmt"
+	"strconv"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -25,6 +26,7 @@ import (
 	genericapirequest "k8s.io/apiserver/pkg/endpoints/request"
 	apitesting "k8s.io/kubernetes/pkg/api/testing"
 	"k8s.io/kubernetes/pkg/apis/scheduling"
+	"k8s.io/utils/ptr"
 
 	// Ensure all API groups are registered with the scheme
 	_ "k8s.io/kubernetes/pkg/apis/scheduling/install"
@@ -129,6 +131,88 @@ func testDeclarativeValidate(t *testing.T, apiVersion string) {
 		},
 		"valid with basic policy": {
 			input: mkValidWorkload(setBasicPolicy(0)),
+		},
+		"ok resourceClaimName reference": {
+			input: mkValidWorkload(addResourceClaims(scheduling.PodGroupResourceClaim{Name: "claim", ResourceClaimName: ptr.To("resource-claim")})),
+		},
+		"ok resourceClaimTemplateName reference": {
+			input: mkValidWorkload(addResourceClaims(scheduling.PodGroupResourceClaim{Name: "claim", ResourceClaimTemplateName: ptr.To("resource-claim-template")})),
+		},
+		"ok multiple claims": {
+			input: mkValidWorkload(addResourceClaims(
+				scheduling.PodGroupResourceClaim{Name: "claim-1", ResourceClaimName: ptr.To("resource-claim-1")},
+				scheduling.PodGroupResourceClaim{Name: "claim-2", ResourceClaimName: ptr.To("resource-claim-2")},
+			)),
+		},
+		"claim name with prefix": {
+			input: mkValidWorkload(addResourceClaims(scheduling.PodGroupResourceClaim{Name: "../my-claim", ResourceClaimName: ptr.To("resource-claim")})),
+			expectedErrs: field.ErrorList{
+				field.Invalid(field.NewPath("spec", "podGroupTemplates").Index(0).Child("resourceClaims").Index(0).Child("name"), nil, "").WithOrigin("format=k8s-short-name").MarkAlpha(),
+			},
+		},
+		"claim name with path": {
+			input: mkValidWorkload(addResourceClaims(scheduling.PodGroupResourceClaim{Name: "my/claim", ResourceClaimName: ptr.To("resource-claim")})),
+			expectedErrs: field.ErrorList{
+				field.Invalid(field.NewPath("spec", "podGroupTemplates").Index(0).Child("resourceClaims").Index(0).Child("name"), nil, "").WithOrigin("format=k8s-short-name").MarkAlpha(),
+			},
+		},
+		"duplicate claim entries": {
+			input: mkValidWorkload(addResourceClaims(
+				scheduling.PodGroupResourceClaim{Name: "my-claim", ResourceClaimName: ptr.To("resource-claim-1")},
+				scheduling.PodGroupResourceClaim{Name: "my-claim", ResourceClaimName: ptr.To("resource-claim-2")},
+			)),
+			expectedErrs: field.ErrorList{
+				field.Duplicate(field.NewPath("spec", "podGroupTemplates").Index(0).Child("resourceClaims").Index(1), nil).MarkAlpha(),
+			},
+		},
+		"resource claim source empty": {
+			input: mkValidWorkload(addResourceClaims(
+				scheduling.PodGroupResourceClaim{Name: "my-claim"},
+			)),
+			expectedErrs: field.ErrorList{
+				field.Invalid(field.NewPath("spec", "podGroupTemplates").Index(0).Child("resourceClaims").Index(0), nil, "").WithOrigin("union").MarkAlpha(),
+			},
+		},
+		"resource claim reference and template": {
+			input: mkValidWorkload(addResourceClaims(
+				scheduling.PodGroupResourceClaim{
+					Name:                      "my-claim",
+					ResourceClaimName:         ptr.To("resource-claim"),
+					ResourceClaimTemplateName: ptr.To("resource-claim-template"),
+				},
+			)),
+			expectedErrs: field.ErrorList{
+				field.Invalid(field.NewPath("spec", "podGroupTemplates").Index(0).Child("resourceClaims").Index(0), nil, "").WithOrigin("union").MarkAlpha(),
+			},
+		},
+		"invalid claim reference name": {
+			input: mkValidWorkload(addResourceClaims(
+				scheduling.PodGroupResourceClaim{Name: "my-claim", ResourceClaimName: ptr.To(".foo_bar")},
+			)),
+			expectedErrs: field.ErrorList{
+				field.Invalid(field.NewPath("spec", "podGroupTemplates").Index(0).Child("resourceClaims").Index(0).Child("resourceClaimName"), nil, "").WithOrigin("format=k8s-long-name").MarkAlpha(),
+			},
+		},
+		"invalid claim template name": {
+			input: mkValidWorkload(addResourceClaims(
+				scheduling.PodGroupResourceClaim{Name: "my-claim", ResourceClaimTemplateName: ptr.To(".foo_bar")},
+			)),
+			expectedErrs: field.ErrorList{
+				field.Invalid(field.NewPath("spec", "podGroupTemplates").Index(0).Child("resourceClaims").Index(0).Child("resourceClaimTemplateName"), nil, "").WithOrigin("format=k8s-long-name").MarkAlpha(),
+			},
+		},
+		"too many claims": {
+			input: mkValidWorkload(func(pg *scheduling.Workload) {
+				for i := range scheduling.MaxPodGroupResourceClaims + 1 {
+					pg.Spec.PodGroupTemplates[0].ResourceClaims = append(pg.Spec.PodGroupTemplates[0].ResourceClaims, scheduling.PodGroupResourceClaim{
+						Name:              "my-claim-" + strconv.Itoa(i),
+						ResourceClaimName: ptr.To("resource-claim"),
+					})
+				}
+			}),
+			expectedErrs: field.ErrorList{
+				field.TooMany(field.NewPath("spec", "podGroupTemplates").Index(0).Child("resourceClaims"), scheduling.MaxPodGroupResourceClaims+1, scheduling.MaxPodGroupResourceClaims).WithOrigin("maxItems").MarkAlpha(),
+			},
 		},
 	}
 	for k, tc := range testCases {
@@ -341,5 +425,11 @@ func setControllerRef(apiGroup, kind, name string) func(obj *scheduling.Workload
 			Kind:     kind,
 			Name:     name,
 		}
+	}
+}
+
+func addResourceClaims(claims ...scheduling.PodGroupResourceClaim) func(obj *scheduling.Workload) {
+	return func(obj *scheduling.Workload) {
+		obj.Spec.PodGroupTemplates[0].ResourceClaims = append(obj.Spec.PodGroupTemplates[0].ResourceClaims, claims...)
 	}
 }

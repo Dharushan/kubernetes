@@ -2041,6 +2041,12 @@ var _ = framework.SIGDescribe("node")(framework.WithLabel("DRA"), func() {
 							SchedulingPolicy: schedulingv1alpha2.PodGroupSchedulingPolicy{
 								Basic: &schedulingv1alpha2.BasicSchedulingPolicy{},
 							},
+							ResourceClaims: []schedulingv1alpha2.PodGroupResourceClaim{
+								{
+									Name:              podGroupClaimName,
+									ResourceClaimName: &claim.Name,
+								},
+							},
 						},
 					},
 				},
@@ -2061,6 +2067,7 @@ var _ = framework.SIGDescribe("node")(framework.WithLabel("DRA"), func() {
 						},
 					},
 					SchedulingPolicy: podGroupTemplate.SchedulingPolicy,
+					ResourceClaims:   podGroupTemplate.ResourceClaims,
 				},
 			}
 			podGroup, err = f.ClientSet.SchedulingV1alpha2().PodGroups(f.Namespace.Name).Create(tCtx, podGroup, metav1.CreateOptions{})
