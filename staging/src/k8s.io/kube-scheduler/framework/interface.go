@@ -285,6 +285,15 @@ type PluginScore struct {
 	Score int64
 }
 
+type PlacementPluginScores struct {
+	// Placement is the placement info that can be used to idenfity a specific placement
+	Placement *PlacementInfo
+	// Scores is scores from plugins and extenders.
+	Scores []PluginScore
+	// TotalScore is the total score in Scores.
+	TotalScore int64
+}
+
 const (
 	// MaxNodeScore is the maximum score a Score plugin is expected to return.
 	MaxNodeScore int64 = 100
@@ -741,7 +750,7 @@ type PlacementScorerPlugin interface {
 	// with higher scores generally indicating more preferable Placements.
 	// Plugins can implement various scoring strategies, such as bin packing to minimize
 	// resource fragmentation.
-	ScorePlacement(ctx context.Context, state PodGroupCycleState, podGroup PodGroupInfo, placement *PlacementInfo, podGroupAssignments *PodGroupAssignments) (int64, *Status)
+	ScorePlacement(ctx context.Context, state PodGroupCycleState, podGroup PodGroupInfo, placement *AssumedPlacementInfo) (int64, *Status)
 
 	// PlacementScoreExtensions returns a PlacementScoreExtensions interface if it implements one, or nil if does not.
 	PlacementScoreExtensions() PlacementScoreExtensions

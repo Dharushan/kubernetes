@@ -677,9 +677,10 @@ type PlacementInfo struct {
 	PlacementNodes []NodeInfo
 }
 
-// PodGroupAssignments holds the temporary assignments of pods in a pod group to nodes for a placement.
+// AssumedPlacementInfo holds the temporary assignments of pods in a pod group to nodes for a placement.
 // Can be used in the workload scheduling cycle to assume / nominate the pods once the best placement is found.
-type PodGroupAssignments struct {
+type AssumedPlacementInfo struct {
+	*PlacementInfo
 	// UnscheduledPodsToNodes maps pods (by UID) to the nodes (by name) that were determined for a given placement
 	// during the workload scheduling cycle.
 	// Can be used to rank the placements to find the best one.
