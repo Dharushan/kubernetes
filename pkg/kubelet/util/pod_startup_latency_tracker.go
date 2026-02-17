@@ -314,7 +314,7 @@ func hasPodStartedSLO(pod *v1.Pod) bool {
 // isStatefulPod determines if a pod is stateful according to the SLI documentation:
 // "A stateful pod is defined as a pod that mounts at least one volume with sources
 // other than secrets, config maps, downward API and empty dir."
-// This should reflect the "stateful pod" definition
+// We also include Projected volumes since they are a collection of ephemeral types.
 // ref: https://github.com/kubernetes/community/blob/master/sig-scalability/slos/pod_startup_latency.md
 func isStatefulPod(pod *v1.Pod) bool {
 	for _, volume := range pod.Spec.Volumes {
@@ -322,7 +322,8 @@ func isStatefulPod(pod *v1.Pod) bool {
 		if volume.Secret == nil &&
 			volume.ConfigMap == nil &&
 			volume.DownwardAPI == nil &&
-			volume.EmptyDir == nil {
+			volume.EmptyDir == nil &&
+			volume.Projected == nil {
 			return true
 		}
 	}

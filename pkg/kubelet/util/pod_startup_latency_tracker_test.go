@@ -593,6 +593,138 @@ func TestStatefulPodExclusion(t *testing.T) {
 	})
 }
 
+func TestIsStatefulPod(t *testing.T) {
+	tests := []struct {
+		name     string
+		volumes  []corev1.Volume
+		expected bool
+	}{
+		{
+			name:     "no volumes is stateless",
+			volumes:  nil,
+			expected: false,
+		},
+		{
+			name: "projected volume (such as service account token) is stateless",
+			volumes: []corev1.Volume{
+				{
+					Name: "kube-api-access-abcde",
+					VolumeSource: corev1.VolumeSource{
+						Projected: &corev1.ProjectedVolumeSource{
+							Sources: []corev1.VolumeProjection{
+								{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: "token"}},
+								{ConfigMap: &corev1.ConfigMapProjection{
+									LocalObjectReference: corev1.LocalObjectReference{Name: "kube-root-ca.crt"},
+								}},
+								{DownwardAPI: &corev1.DownwardAPIProjection{}},
+							},
+						},
+					},
+				},
+			},
+			expected: false,
+		},
+		{
+			name: "projected volume with a secret and configmap is stateless",
+			volumes: []corev1.Volume{
+				{
+					Name:         "kube-api-access-abcde",
+					VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{}},
+				},
+				{
+					Name:         "my-secret",
+					VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: "s"}},
+				},
+				{
+					Name:         "my-config",
+					VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: "c"}}},
+				},
+			},
+			expected: false,
+		},
+		{
+			name: "PVC volume is stateful",
+			volumes: []corev1.Volume{
+				{
+					Name: "data",
+					VolumeSource: corev1.VolumeSource{
+						PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "pvc"},
+					},
+				},
+			},
+			expected: true,
+		},
+		{
+			name: "PVC with a  projected volume is stateful",
+			volumes: []corev1.Volume{
+				{
+					Name:         "kube-api-access-abcde",
+					VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{}},
+				},
+				{
+					Name: "data",
+					VolumeSource: corev1.VolumeSource{
+						PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "pvc"},
+					},
+				},
+			},
+			expected: true,
+		},
+		{
+			name: "hostPath volume is stateful",
+			volumes: []corev1.Volume{
+				{
+					Name:         "host-vol",
+					VolumeSource: corev1.VolumeSource{HostPath: &corev1.HostPathVolumeSource{Path: "/data"}},
+				},
+			},
+			expected: true,
+		},
+		{
+			name: "emptyDir is stateless",
+			volumes: []corev1.Volume{
+				{
+					Name:         "scratch",
+					VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}},
+				},
+			},
+			expected: false,
+		},
+		{
+			name: "downwardAPI is stateless",
+			volumes: []corev1.Volume{
+				{
+					Name:         "podinfo",
+					VolumeSource: corev1.VolumeSource{DownwardAPI: &corev1.DownwardAPIVolumeSource{}},
+				},
+			},
+			expected: false,
+		},
+		{
+			name: "secret is stateless",
+			volumes: []corev1.Volume{
+				{
+					Name:         "my-secret",
+					VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: "s"}},
+				},
+			},
+			expected: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			pod := &corev1.Pod{
+				Spec: corev1.PodSpec{
+					Volumes: tc.volumes,
+				},
+			}
+			result := isStatefulPod(pod)
+			assert.Equal(t, tc.expected, result, "isStatefulPod mismatch for %q", tc.name)
+		})
+	}
+}
+
 func TestFirstNetworkPodMetrics(t *testing.T) {
 
 	t.Run("first network pod; started in 30s, image pulling between 10th and 20th seconds", func(t *testing.T) {
