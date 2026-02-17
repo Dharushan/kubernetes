@@ -441,7 +441,7 @@ message PodCertificateRequestSpec {
   // setting a status.conditions entry with a type of "Denied" and a reason of
   // "UnsupportedKeyType". It may also suggest a key type that it does support
   // in the message field.
-  // +required
+  // +optional
   optional bytes stubPKCS10Request = 12;
 
   // unverifiedUserAnnotations allow pod authors to pass additional information to
