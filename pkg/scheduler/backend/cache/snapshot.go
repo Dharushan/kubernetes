@@ -27,6 +27,13 @@ import (
 	"k8s.io/kubernetes/pkg/scheduler/framework"
 )
 
+// placementNodes stores nodes that are present in the current placement.
+// Placement is a limited set of nodes that is used in the pod group scheduling cycle.
+type placementNodes struct {
+	nodeInfoList []fwk.NodeInfo
+	nodeInfoSet  sets.Set[string]
+}
+
 // Snapshot is a snapshot of cache NodeInfo and NodeTree order. The scheduler takes a
 // snapshot at the beginning of each scheduling cycle and uses it for its operations in that cycle.
 type Snapshot struct {
@@ -47,9 +54,7 @@ type Snapshot struct {
 	// This map should be emptied before the next cycle starts.
 	assumedPods map[string]*v1.Pod
 
-	hasPlacement          bool
-	placementNodeInfoList []fwk.NodeInfo
-	placementNodeInfoSet  sets.Set[string]
+	placementNodes *placementNodes
 }
 
 var _ fwk.SharedLister = &Snapshot{}
@@ -177,8 +182,8 @@ func (s *Snapshot) StorageInfos() fwk.StorageInfoLister {
 
 // NumNodes returns the number of nodes in the snapshot for the current placement.
 func (s *Snapshot) NumNodesInPlacement() int {
-	if s.hasPlacement {
-		return len(s.placementNodeInfoList)
+	if s.placementNodes != nil {
+		return len(s.placementNodes.nodeInfoList)
 	}
 	return len(s.nodeInfoList)
 }
@@ -281,30 +286,37 @@ func (s *Snapshot) forgetAllAssumedPods(logger klog.Logger) {
 }
 
 func (s *Snapshot) SetPlacement(placement *fwk.PlacementInfo) {
-	s.placementNodeInfoList = placement.PlacementNodes
-	s.placementNodeInfoSet = sets.New[string]()
+	s.placementNodes.nodeInfoList = placement.PlacementNodes
+	s.placementNodes.nodeInfoSet = sets.New[string]()
 	for _, node := range placement.PlacementNodes {
-		s.placementNodeInfoSet.Insert(node.Node().Name)
+		s.placementNodes.nodeInfoSet.Insert(node.Node().Name)
 	}
-	s.hasPlacement = true
 }
 
-func (s *Snapshot) UnsetPlacement() {
-	s.hasPlacement = false
-	s.placementNodeInfoList = nil
-	s.placementNodeInfoSet = nil
+func (s *Snapshot) ClearPlacement() {
+	s.placementNodes = nil
 }
 
+// Get returns the NodeInfo of the given node name within the current placement.
+// If no placement is set, this is equivalent to Get.
+// Placement is typically set in the pod group scheduling cycle.
+// This function should only be used by the scheduler to limit the node candidates for scheduling.
+// Plugins normally do not need this information.
 func (s *Snapshot) GetInPlacement(nodeName string) (fwk.NodeInfo, error) {
-	if !s.hasPlacement || s.placementNodeInfoSet.Has(nodeName) {
+	if s.placementNodes == nil || s.placementNodes.nodeInfoSet.Has(nodeName) {
 		return s.Get(nodeName)
 	}
 	return nil, fmt.Errorf("Node %q not found in placement", nodeName)
 }
 
+// ListInPlacement returns the list of nodes in the snapshot within the current placement.
+// If no placement is set, this is equivalent to List.
+// Placement is typically set in the pod group scheduling cycle.
+// This function should only be used by the scheduler to limit the node candidates for scheduling.
+// Plugins normally do not need this information.
 func (s *Snapshot) ListInPlacement() ([]fwk.NodeInfo, error) {
-	if !s.hasPlacement {
+	if s.placementNodes == nil {
 		return s.List()
 	}
-	return s.placementNodeInfoList, nil
+	return s.placementNodes.nodeInfoList, nil
 }

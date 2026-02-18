@@ -677,7 +677,7 @@ func (sched *Scheduler) findNodesThatFitPod(ctx context.Context, schedFramework 
 		nodes = make([]fwk.NodeInfo, 0, len(preRes.NodeNames))
 		for nodeName := range preRes.NodeNames {
 			// PreRes may return nodeName(s) which do not exist; we verify
-			// node exists in the Snapshot.
+			// node exists in the Snapshot within the selected placement.
 			if nodeInfo, err := sched.nodeInfoSnapshot.GetInPlacement(nodeName); err == nil {
 				nodes = append(nodes, nodeInfo)
 			}

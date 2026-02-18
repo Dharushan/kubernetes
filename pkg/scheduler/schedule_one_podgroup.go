@@ -215,7 +215,7 @@ func (sched *Scheduler) podGroupCycle(ctx context.Context, schedFwk framework.Fr
 		return
 	}
 
-	result := sched.podGroupSchedulingCycle(podGroupCycleCtx, schedFwk, podGroupInfo)
+	result := sched.podGroupPlacementSchedulingAlgorithm(podGroupCycleCtx, schedFwk, podGroupInfo)
 	metrics.PodGroupSchedulingAlgorithmLatency.Observe(metrics.SinceInSeconds(start))
 
 	// submitPodGroupAlgorithmResult can dispatch binding goroutines, so should be called with the noncancelable ctx.
@@ -465,12 +465,12 @@ func (sched *Scheduler) submitPodGroupAlgorithmResult(ctx context.Context, sched
 	}
 }
 
-type placementResult struct {
-	podGroupAlgorithmResult
-	placement *fwk.PlacementInfo
-}
-
-func (sched *Scheduler) podGroupSchedulingCycle(ctx context.Context, schedFwk framework.Framework, podGroupInfo *framework.QueuedPodGroupInfo) podGroupAlgorithmResult {
+// podGroupPlacementSchedulingAlgorithm tries several different combinations for scheduling the pod group and selects the best one.
+// First it runs placement generator plugins to create a list of placements.
+// Placement is a set of nodes that will be considered when scheduling a pod group.
+// Then for each placement it tries to schedule the pod group through podGroupSchedulingDefaultAlgorithm.
+// Finally, it runs placement scorer plugins to select the best placement.
+func (sched *Scheduler) podGroupPlacementSchedulingAlgorithm(ctx context.Context, schedFwk framework.Framework, podGroupInfo *framework.QueuedPodGroupInfo) podGroupAlgorithmResult {
 	allNodes, err := sched.nodeInfoSnapshot.NodeInfos().List()
 	if err != nil {
 		return sched.podGroupAlgorithmFailure(ctx, podGroupInfo, fwk.AsStatus(err))
@@ -490,27 +490,33 @@ func (sched *Scheduler) podGroupSchedulingCycle(ctx context.Context, schedFwk fr
 		return sched.podGroupAlgorithmFailure(ctx, podGroupInfo, fwk.NewStatus(fwk.UnschedulableAndUnresolvable, "no placements available"))
 	}
 
+	// placementResult associates pod group algorithm result with the placement.
+	// The placement information can be used by the placement score plugins.
+	type placementResult struct {
+		podGroupAlgorithmResult
+		placement *fwk.PlacementInfo
+	}
 	results := make([]placementResult, len(placements))
 	successfulResults := make([]placementResult, 0, len(placements))
 
 	for i, placement := range placements {
 		sched.nodeInfoSnapshot.SetPlacement(placement)
 		result := sched.podGroupSchedulingDefaultAlgorithm(ctx, schedFwk, podGroupInfo)
-		sched.nodeInfoSnapshot.UnsetPlacement()
+		sched.nodeInfoSnapshot.ClearPlacement()
 
 		results[i] = placementResult{
 			podGroupAlgorithmResult: result,
 			placement:               placement,
 		}
 
-		if result.status == podGroupFeasible {
+		if result.status != podGroupUnschedulable {
 			successfulResults = append(successfulResults, results[i])
 		}
 	}
 
 	if len(successfulResults) == 0 {
 		// We need to send events and set the status for pods in case all simulations were infeasible.
-		// The selection of which simulation we report is abrbitrary for now, but may change in the future.
+		// The selection of which simulation we report is arbitrary for now, but may change in the future.
 		return results[0].podGroupAlgorithmResult
 	}
 
