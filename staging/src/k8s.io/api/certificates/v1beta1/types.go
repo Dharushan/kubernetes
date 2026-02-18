@@ -121,7 +121,7 @@ type CertificateSigningRequestSpec struct {
 	//  "ocsp signing",
 	//  "microsoft sgc",
 	//  "netscape sgc"
-	// +optional
+	// +required
 	// +listType=atomic
 	Usages []KeyUsage `json:"usages,omitempty" protobuf:"bytes,5,opt,name=usages"`
 

@@ -17925,7 +17925,7 @@ func schema_k8sio_api_certificates_v1beta1_CertificateSigningRequestSpec(ref com
 						},
 					},
 				},
-				Required: []string{"request"},
+				Required: []string{"request", "usages"},
 			},
 		},
 	}
