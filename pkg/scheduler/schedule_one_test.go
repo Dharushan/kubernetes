@@ -1009,12 +1009,12 @@ func TestSchedulerScheduleOne(t *testing.T) {
 		nominatedNodeNameForExpectationEnabled bool
 	}
 
-	withWorkloadRef := func(pod *v1.Pod, ref *v1.WorkloadReference) *v1.Pod {
+	withSchedulingGroup := func(pod *v1.Pod, group *v1.PodSchedulingGroup) *v1.Pod {
 		if pod == nil {
 			return nil
 		}
 		newPod := pod.DeepCopy()
-		newPod.Spec.WorkloadRef = ref
+		newPod.Spec.SchedulingGroup = group
 		return newPod
 	}
 
@@ -1029,15 +1029,14 @@ func TestSchedulerScheduleOne(t *testing.T) {
 
 		var wm workloadmanager.WorkloadManager
 		if scheduleAsPodGroup {
-			ref := &v1.WorkloadReference{
-				Name:     "workload",
-				PodGroup: "pg",
+			group := &v1.PodSchedulingGroup{
+				PodGroupName: ptr.To("pg"),
 			}
-			// When scheduling a pod as a pod group, set workloadRef to all relevant pods.
-			item.sendPod = withWorkloadRef(item.sendPod, ref)
-			item.expectErrorPod = withWorkloadRef(item.expectErrorPod, ref)
-			item.expectPodInBackoffQ = withWorkloadRef(item.expectPodInBackoffQ, ref)
-			item.expectPodInUnschedulable = withWorkloadRef(item.expectPodInUnschedulable, ref)
+			// When scheduling a pod as a pod group, set scheduling group to all relevant pods.
+			item.sendPod = withSchedulingGroup(item.sendPod, group)
+			item.expectErrorPod = withSchedulingGroup(item.expectErrorPod, group)
+			item.expectPodInBackoffQ = withSchedulingGroup(item.expectPodInBackoffQ, group)
+			item.expectPodInUnschedulable = withSchedulingGroup(item.expectPodInUnschedulable, group)
 			wm = workloadmanager.New(logger)
 			wm.AddPod(item.sendPod)
 		}
