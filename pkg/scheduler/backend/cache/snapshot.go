@@ -286,6 +286,7 @@ func (s *Snapshot) forgetAllAssumedPods(logger klog.Logger) {
 }
 
 func (s *Snapshot) SetPlacement(placement *fwk.PlacementInfo) {
+	s.placementNodes = &placementNodes{}
 	s.placementNodes.nodeInfoList = placement.PlacementNodes
 	s.placementNodes.nodeInfoSet = sets.New[string]()
 	for _, node := range placement.PlacementNodes {

@@ -725,7 +725,7 @@ func (sched *Scheduler) evaluateNominatedNode(ctx context.Context, pod *v1.Pod, 
 
 	nodeInfo, err := sched.nodeInfoSnapshot.GetInPlacement(nnn)
 	if err != nil {
-		if _, err := sched.nodeInfoSnapshot.Get(nnn); err == nil {
+		if _, err := sched.nodeInfoSnapshot.Get(nnn); err != nil {
 			return nil, err
 		}
 		// It's not an error if NNN is in the cluster but not in the placement.
