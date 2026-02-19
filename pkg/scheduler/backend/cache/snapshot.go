@@ -298,7 +298,7 @@ func (s *Snapshot) ClearPlacement() {
 	s.placementNodes = nil
 }
 
-// Get returns the NodeInfo of the given node name within the current placement.
+// GetInPlacement returns the NodeInfo of the given node name within the current placement.
 // If no placement is set, this is equivalent to Get.
 // Placement is typically set in the pod group scheduling cycle.
 // This function should only be used by the scheduler to limit the node candidates for scheduling.
