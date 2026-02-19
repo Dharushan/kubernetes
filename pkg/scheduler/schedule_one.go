@@ -725,7 +725,12 @@ func (sched *Scheduler) evaluateNominatedNode(ctx context.Context, pod *v1.Pod, 
 
 	nodeInfo, err := sched.nodeInfoSnapshot.GetInPlacement(nnn)
 	if err != nil {
-		return nil, err
+		if _, err := sched.nodeInfoSnapshot.Get(nnn); err == nil {
+			return nil, err
+		}
+		// It's not an error if NNN is in the cluster but not in the placement.
+		// This can happen during the pod group placement sheduling cycle, where we simulate multiple potential placements.
+		return nil, nil
 	}
 	node := []fwk.NodeInfo{nodeInfo}
 	feasibleNodes, err := sched.findNodesThatPassFilters(ctx, schedFramework, state, pod, &diagnosis, node)
