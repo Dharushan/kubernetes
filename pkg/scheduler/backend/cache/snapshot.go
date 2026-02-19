@@ -285,15 +285,27 @@ func (s *Snapshot) forgetAllAssumedPods(logger klog.Logger) {
 	utilruntime.HandleErrorWithLogger(logger, nil, "Found assumed pods in the snapshot that were not forgotten", "assumedPodsCount", len(s.assumedPods))
 }
 
-func (s *Snapshot) SetPlacement(placement *fwk.PlacementInfo) {
+// SetPlacement sets placement context in the snapshot.
+// The snapshot should not be updated while placement is set.
+// The placement should be unset with ClearPlacement once it's no longer needed.
+// Using this function with a placement already set will replace the previous placement.
+// This function should only be used by the scheduler to limit the node candidates for scheduling.
+func (s *Snapshot) SetPlacement(placement *fwk.PlacementInfo) error {
 	s.placementNodes = &placementNodes{}
 	s.placementNodes.nodeInfoList = placement.PlacementNodes
 	s.placementNodes.nodeInfoSet = sets.New[string]()
 	for _, node := range placement.PlacementNodes {
+		if _, ok := s.nodeInfoMap[node.Node().Name]; !ok {
+			s.ClearPlacement()
+			return fmt.Errorf("Node %s in placement is not present in snapshot", node.Node().Name)
+		}
 		s.placementNodes.nodeInfoSet.Insert(node.Node().Name)
 	}
+	return nil
 }
 
+// ClearPlacement clears placement.
+// This function should only be used by the scheduler once the pods have been considered for that placement.
 func (s *Snapshot) ClearPlacement() {
 	s.placementNodes = nil
 }
