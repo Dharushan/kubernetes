@@ -526,7 +526,7 @@ func (sched *Scheduler) podGroupPlacementSchedulingAlgorithm(ctx context.Context
 	return result
 }
 
-// podGroupAlgorithmFailure creates podGroupAlgorithmResult in cases where a podgroup-wide error ocurred.
+// podGroupAlgorithmFailure creates podGroupAlgorithmResult in cases where a podgroup-wide error occurred.
 func (sched *Scheduler) podGroupAlgorithmFailure(ctx context.Context, podGroupInfo *framework.QueuedPodGroupInfo, status *fwk.Status) podGroupAlgorithmResult {
 	schedulingResult := podGroupAlgorithmResult{
 		status: podGroupUnschedulable,
