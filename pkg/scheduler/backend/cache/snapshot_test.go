@@ -609,7 +609,7 @@ func TestSnapshot_Placement(t *testing.T) {
 				}
 				_, err = snapshot.GetInPlacement("n1")
 				if err != nil {
-					t.Errorf("got unexpected error %v", err)
+					t.Errorf("expected GetInPlacement to find node but instead got unexpected error %v", err)
 				}
 			},
 		},
@@ -620,7 +620,7 @@ func TestSnapshot_Placement(t *testing.T) {
 			action: func(t *testing.T, snapshot *Snapshot, placement *fwk.PlacementInfo) {
 				err := snapshot.SetPlacement(placement)
 				if err != nil {
-					t.Fatalf("got unexpected error %v", err)
+					t.Fatalf("got unexpected error from SetPlacement %v", err)
 				}
 				numNodes := snapshot.NumNodesInPlacement()
 				if numNodes != 2 {
@@ -632,11 +632,11 @@ func TestSnapshot_Placement(t *testing.T) {
 				}
 				_, err = snapshot.GetInPlacement("n1")
 				if err == nil {
-					t.Errorf("expected error but got nil")
+					t.Errorf("expected GetInPlacement not to find node but instead got nil error")
 				}
 				_, err = snapshot.GetInPlacement("n3")
 				if err != nil {
-					t.Errorf("got unexpected error %v", err)
+					t.Errorf("expected GetInPlacement to find node but instead got unexpected error %v", err)
 				}
 			},
 		},
@@ -647,7 +647,7 @@ func TestSnapshot_Placement(t *testing.T) {
 			action: func(t *testing.T, snapshot *Snapshot, placement *fwk.PlacementInfo) {
 				err := snapshot.SetPlacement(placement)
 				if err != nil {
-					t.Fatalf("got unexpected error %v", err)
+					t.Fatalf("got unexpected error from SetPlacement %v", err)
 				}
 				snapshot.ClearPlacement()
 				numNodes := snapshot.NumNodesInPlacement()
@@ -660,7 +660,7 @@ func TestSnapshot_Placement(t *testing.T) {
 				}
 				_, err = snapshot.GetInPlacement("n1")
 				if err != nil {
-					t.Errorf("got unexpected error %v", err)
+					t.Errorf("expected GetInPlacement to find node but instead got unexpected error %v", err)
 				}
 			},
 		},
@@ -671,7 +671,7 @@ func TestSnapshot_Placement(t *testing.T) {
 			action: func(t *testing.T, snapshot *Snapshot, placement *fwk.PlacementInfo) {
 				err := snapshot.SetPlacement(placement)
 				if err == nil {
-					t.Fatalf("expected error but got nil")
+					t.Fatalf("expected SetPlacement to return error due to placement using a node from outside the snapshot but got nil")
 				}
 				// ensure the placement is cleared
 				numNodes := snapshot.NumNodesInPlacement()
@@ -684,11 +684,74 @@ func TestSnapshot_Placement(t *testing.T) {
 				}
 				_, err = snapshot.GetInPlacement("n1")
 				if err != nil {
-					t.Errorf("got unexpected error %v", err)
+					t.Errorf("expected GetInPlacement to find node but instead got unexpected error %v", err)
 				}
 				_, err = snapshot.GetInPlacement("n4")
 				if err == nil {
-					t.Fatalf("expected error but got nil")
+					t.Errorf("expected GetInPlacement not to find node but instead got nil error")
+				}
+			},
+		},
+		{
+			name:           "Returns error and clears placement if placement contains nodes that point to a different instance than in snapshot",
+			initialNodes:   []string{"n1", "n2", "n3"},
+			placementNodes: []string{"n2"},
+			action: func(t *testing.T, snapshot *Snapshot, placement *fwk.PlacementInfo) {
+				placement.PlacementNodes[0] = placement.PlacementNodes[0].Snapshot()
+				err := snapshot.SetPlacement(placement)
+				if err == nil {
+					t.Fatalf("expected SetPlacement to return error due to no match between placement and snapshot node instance but got nil")
+				}
+				// ensure the placement is cleared
+				numNodes := snapshot.NumNodesInPlacement()
+				if numNodes != 3 {
+					t.Errorf("unexpected number of nodes from NumNodesInPlacement, want: %v, got: %v", 3, numNodes)
+				}
+				nodes, err := snapshot.ListInPlacement()
+				if len(nodes) != 3 {
+					t.Errorf("unexpected number of nodes from ListNodesInPlacement, want: %v, got: %v", 3, len(nodes))
+				}
+				_, err = snapshot.GetInPlacement("n1")
+				if err != nil {
+					t.Errorf("expected GetInPlacement to find node but instead got unexpected error %v", err)
+				}
+			},
+		},
+		{
+			name:           "AssumePod updates placement nodes",
+			initialNodes:   []string{"n1", "n2", "n3"},
+			placementNodes: []string{"n2"},
+			action: func(t *testing.T, snapshot *Snapshot, placement *fwk.PlacementInfo) {
+				err := snapshot.SetPlacement(placement)
+				if err != nil {
+					t.Fatalf("unexpected error from SetPlacement %v", err)
+				}
+				pod := st.MakePod().Name("pod-1").UID("pod-1").Node("n2").Obj()
+				podInfo, err := framework.NewPodInfo(pod)
+				if err != nil {
+					t.Fatalf("unexpected error from NewPodInfo %v", err)
+				}
+				snapshot.AssumePod(podInfo)
+				nodes, err := snapshot.ListInPlacement()
+				if err != nil {
+					t.Fatalf("unexpected error from ListInPlacement %v", err)
+				}
+				if len(nodes) != 1 {
+					t.Fatalf("unexpected number of nodes from ListInPlacement, want: %v, got: %v", 1, len(nodes))
+				}
+				node, err := snapshot.GetInPlacement("n2")
+				if err != nil {
+					t.Fatalf("expected GetInPlacement to find node but instead got unexpected error %v", err)
+				}
+				if nodes[0] != node {
+					t.Errorf("node from ListInPlacement is not the same instance as from GetInPlacement")
+				}
+				pods := node.GetPods()
+				if len(pods) != 1 {
+					t.Fatalf("unexpected number of pods on node, want: %v, got: %v", 1, len(pods))
+				}
+				if diff := cmp.Diff(pods[0], podInfo, cmpopts.IgnoreUnexported(framework.PodInfo{})); diff != "" {
+					t.Errorf("pod from placement is not equal to pod from snapshot (-want +got):\n%s", diff)
 				}
 			},
 		},
@@ -700,14 +763,17 @@ func TestSnapshot_Placement(t *testing.T) {
 				initialNodes = append(initialNodes, &v1.Node{ObjectMeta: metav1.ObjectMeta{Name: n}})
 			}
 
+			snapshot := NewSnapshot([]*v1.Pod{}, initialNodes)
 			placementNodes := []fwk.NodeInfo{}
 			for _, n := range tc.placementNodes {
-				node := framework.NewNodeInfo()
-				node.SetNode(&v1.Node{ObjectMeta: metav1.ObjectMeta{Name: n}})
+				node, ok := snapshot.nodeInfoMap[n]
+				if !ok {
+					node = framework.NewNodeInfo()
+					node.SetNode(&v1.Node{ObjectMeta: metav1.ObjectMeta{Name: n}})
+				}
 				placementNodes = append(placementNodes, node)
 			}
 
-			snapshot := NewSnapshot([]*v1.Pod{}, initialNodes)
 			tc.action(t, snapshot, &fwk.PlacementInfo{PlacementNodes: placementNodes})
 		})
 	}

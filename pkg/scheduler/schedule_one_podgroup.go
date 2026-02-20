@@ -465,6 +465,13 @@ func (sched *Scheduler) submitPodGroupAlgorithmResult(ctx context.Context, sched
 	}
 }
 
+// placementResult associates pod group algorithm result with the placement.
+// The placement information can be used by the placement score plugins.
+type placementResult struct {
+	podGroupAlgorithmResult
+	placement *fwk.PlacementInfo
+}
+
 // podGroupPlacementSchedulingAlgorithm tries several different combinations for scheduling the pod group and selects the best one.
 // First it runs placement generator plugins to create a list of placements.
 // Placement is a set of nodes that will be considered when scheduling a pod group.
@@ -490,12 +497,6 @@ func (sched *Scheduler) podGroupPlacementSchedulingAlgorithm(ctx context.Context
 		return sched.podGroupAlgorithmFailure(ctx, podGroupInfo, fwk.NewStatus(fwk.UnschedulableAndUnresolvable, "no placements available"))
 	}
 
-	// placementResult associates pod group algorithm result with the placement.
-	// The placement information can be used by the placement score plugins.
-	type placementResult struct {
-		podGroupAlgorithmResult
-		placement *fwk.PlacementInfo
-	}
 	results := make([]placementResult, len(placements))
 	successfulResults := make([]placementResult, 0, len(placements))
 

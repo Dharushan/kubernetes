@@ -54,6 +54,10 @@ type Snapshot struct {
 	// This map should be emptied before the next cycle starts.
 	assumedPods map[string]*v1.Pod
 
+	// placementNodes stores nodes that are present in the current placement.
+	// If placement is not set, this is nil.
+	// It should only be set in the pod group scheduling cycle, when checking if pod group can be scheduled within the placement.
+	// This field should be cleared once the pod group has been checked for the placement.
 	placementNodes *placementNodes
 }
 
@@ -180,7 +184,8 @@ func (s *Snapshot) StorageInfos() fwk.StorageInfoLister {
 	return s
 }
 
-// NumNodes returns the number of nodes in the snapshot for the current placement.
+// NumNodesInPlacement returns the number of nodes in the snapshot for the current placement.
+// If no placement is set, it returns the number of nodes in the snapshot.
 func (s *Snapshot) NumNodesInPlacement() int {
 	if s.placementNodes != nil {
 		return len(s.placementNodes.nodeInfoList)
@@ -290,14 +295,21 @@ func (s *Snapshot) forgetAllAssumedPods(logger klog.Logger) {
 // The placement should be unset with ClearPlacement once it's no longer needed.
 // Using this function with a placement already set will replace the previous placement.
 // This function should only be used by the scheduler to limit the node candidates for scheduling.
+// This function is not thread safe.
 func (s *Snapshot) SetPlacement(placement *fwk.PlacementInfo) error {
-	s.placementNodes = &placementNodes{}
-	s.placementNodes.nodeInfoList = placement.PlacementNodes
-	s.placementNodes.nodeInfoSet = sets.New[string]()
+	s.placementNodes = &placementNodes{
+		nodeInfoList: placement.PlacementNodes,
+		nodeInfoSet:  sets.New[string](),
+	}
 	for _, node := range placement.PlacementNodes {
-		if _, ok := s.nodeInfoMap[node.Node().Name]; !ok {
+		snapshotNode, ok := s.nodeInfoMap[node.Node().Name]
+		if !ok {
 			s.ClearPlacement()
-			return fmt.Errorf("Node %s in placement is not present in snapshot", node.Node().Name)
+			return fmt.Errorf("node %s in placement is not present in snapshot", node.Node().Name)
+		}
+		if snapshotNode != node {
+			s.ClearPlacement()
+			return fmt.Errorf("node %s in placement is not the same instance as in the snapshot", node.Node().Name)
 		}
 		s.placementNodes.nodeInfoSet.Insert(node.Node().Name)
 	}
@@ -306,6 +318,7 @@ func (s *Snapshot) SetPlacement(placement *fwk.PlacementInfo) error {
 
 // ClearPlacement clears placement.
 // This function should only be used by the scheduler once the pods have been considered for that placement.
+// This function is not thread safe.
 func (s *Snapshot) ClearPlacement() {
 	s.placementNodes = nil
 }
