@@ -252,6 +252,9 @@ func (w *worker) doProbe(ctx context.Context) (keepGoing bool) {
 		if !utilfeature.DefaultFeatureGate.Enabled(features.ChangeContainerStatusOnKubeletRestart) {
 			// On kubelet restart, we don't want to immediately set the probe result to Failure,
 			// as this could cause a container that was Ready to become NotReady.
+			// However, for restartable init containers (sidecars), we must initialize the probe
+			// result to ensure computeInitContainerActions can detect that the pod has initialized.
+			// See https://github.com/kubernetes/kubernetes/issues/136910
 			isRestart := false
 			if c.State.Running != nil {
 				containerStartTime := c.State.Running.StartedAt.Time
@@ -259,7 +262,13 @@ func (w *worker) doProbe(ctx context.Context) (keepGoing bool) {
 					isRestart = true
 				}
 			}
-			if !isRestart {
+
+			// For sidecars, always set the initial result even on restart
+			isSidecar := w.isInitContainer() &&
+				w.container.RestartPolicy != nil &&
+				*w.container.RestartPolicy == v1.ContainerRestartPolicyAlways
+
+			if !isRestart || isSidecar {
 				w.resultsManager.Set(w.containerID, w.initialValue, w.pod)
 			}
 		} else {
