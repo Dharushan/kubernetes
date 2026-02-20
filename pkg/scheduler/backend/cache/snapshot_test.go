@@ -599,13 +599,16 @@ func TestSnapshot_Placement(t *testing.T) {
 			placementNodes: []string{},
 			action: func(t *testing.T, snapshot *Snapshot, placement *fwk.PlacementInfo) {
 				// We intentionally don't use snapshot.SetPlacement here
-				numNodes := snapshot.NumNodesNodesInPlacement()
+				numNodes := snapshot.NumNodesInPlacement()
 				if numNodes != 3 {
-					t.Errorf("unexpected number of nodes from NumNodesNodesInPlacement, want: %v, got: %v", 3, numNodes)
+					t.Errorf("unexpected number of nodes from NumNodesInPlacement, want: %v, got: %v", 3, numNodes)
 				}
 				nodes, err := snapshot.ListNodesInPlacement()
+				if err != nil {
+					t.Fatalf("unexpected error from ListNodesInPlacement %v", err)
+				}
 				if len(nodes) != 3 {
-					t.Errorf("unexpected number of nodes from ListNodesNodesInPlacement, want: %v, got: %v", 3, len(nodes))
+					t.Errorf("unexpected number of nodes from ListNodesInPlacement, want: %v, got: %v", 3, len(nodes))
 				}
 				_, err = snapshot.GetNodesInPlacement("n1")
 				if err != nil {
@@ -622,13 +625,16 @@ func TestSnapshot_Placement(t *testing.T) {
 				if err != nil {
 					t.Fatalf("got unexpected error from SetPlacement %v", err)
 				}
-				numNodes := snapshot.NumNodesNodesInPlacement()
+				numNodes := snapshot.NumNodesInPlacement()
 				if numNodes != 2 {
-					t.Errorf("unexpected number of nodes from NumNodesNodesInPlacement, want: %v, got: %v", 3, numNodes)
+					t.Errorf("unexpected number of nodes from NumNodesInPlacement, want: %v, got: %v", 2, numNodes)
 				}
 				nodes, err := snapshot.ListNodesInPlacement()
+				if err != nil {
+					t.Fatalf("unexpected error from ListNodesInPlacement %v", err)
+				}
 				if len(nodes) != 2 {
-					t.Errorf("unexpected number of nodes from ListNodesNodesInPlacement, want: %v, got: %v", 3, len(nodes))
+					t.Errorf("unexpected number of nodes from ListNodesInPlacement, want: %v, got: %v", 3, len(nodes))
 				}
 				_, err = snapshot.GetNodesInPlacement("n1")
 				if err == nil {
@@ -650,13 +656,16 @@ func TestSnapshot_Placement(t *testing.T) {
 					t.Fatalf("got unexpected error from SetPlacement %v", err)
 				}
 				snapshot.ClearPlacement()
-				numNodes := snapshot.NumNodesNodesInPlacement()
+				numNodes := snapshot.NumNodesInPlacement()
 				if numNodes != 3 {
-					t.Errorf("unexpected number of nodes from NumNodesNodesInPlacement, want: %v, got: %v", 3, numNodes)
+					t.Errorf("unexpected number of nodes from NumNodesInPlacement, want: %v, got: %v", 3, numNodes)
 				}
 				nodes, err := snapshot.ListNodesInPlacement()
+				if err != nil {
+					t.Fatalf("unexpected error from ListNodesInPlacement %v", err)
+				}
 				if len(nodes) != 3 {
-					t.Errorf("unexpected number of nodes from ListNodesNodesInPlacement, want: %v, got: %v", 3, len(nodes))
+					t.Errorf("unexpected number of nodes from ListNodesInPlacement, want: %v, got: %v", 3, len(nodes))
 				}
 				_, err = snapshot.GetNodesInPlacement("n1")
 				if err != nil {
@@ -674,13 +683,16 @@ func TestSnapshot_Placement(t *testing.T) {
 					t.Fatalf("expected SetPlacement to return error due to placement using a node from outside the snapshot but got nil")
 				}
 				// ensure the placement is cleared
-				numNodes := snapshot.NumNodesNodesInPlacement()
+				numNodes := snapshot.NumNodesInPlacement()
 				if numNodes != 3 {
-					t.Errorf("unexpected number of nodes from NumNodesNodesInPlacement, want: %v, got: %v", 3, numNodes)
+					t.Errorf("unexpected number of nodes from NumNodesInPlacement, want: %v, got: %v", 3, numNodes)
 				}
 				nodes, err := snapshot.ListNodesInPlacement()
+				if err != nil {
+					t.Fatalf("unexpected error from ListNodesInPlacement %v", err)
+				}
 				if len(nodes) != 3 {
-					t.Errorf("unexpected number of nodes from ListNodesNodesInPlacement, want: %v, got: %v", 3, len(nodes))
+					t.Errorf("unexpected number of nodes from ListNodesInPlacement, want: %v, got: %v", 3, len(nodes))
 				}
 				_, err = snapshot.GetNodesInPlacement("n1")
 				if err != nil {
@@ -703,13 +715,16 @@ func TestSnapshot_Placement(t *testing.T) {
 					t.Fatalf("expected SetPlacement to return error due to no match between placement and snapshot node instance but got nil")
 				}
 				// ensure the placement is cleared
-				numNodes := snapshot.NumNodesNodesInPlacement()
+				numNodes := snapshot.NumNodesInPlacement()
 				if numNodes != 3 {
-					t.Errorf("unexpected number of nodes from NumNodesNodesInPlacement, want: %v, got: %v", 3, numNodes)
+					t.Errorf("unexpected number of nodes from NumNodesInPlacement, want: %v, got: %v", 3, numNodes)
 				}
 				nodes, err := snapshot.ListNodesInPlacement()
+				if err != nil {
+					t.Fatalf("unexpected error from ListNodesInPlacement %v", err)
+				}
 				if len(nodes) != 3 {
-					t.Errorf("unexpected number of nodes from ListNodesNodesInPlacement, want: %v, got: %v", 3, len(nodes))
+					t.Errorf("unexpected number of nodes from ListNodesInPlacement, want: %v, got: %v", 3, len(nodes))
 				}
 				_, err = snapshot.GetNodesInPlacement("n1")
 				if err != nil {
@@ -774,7 +789,12 @@ func TestSnapshot_Placement(t *testing.T) {
 				placementNodes = append(placementNodes, node)
 			}
 
-			tc.action(t, snapshot, &fwk.PlacementInfo{PlacementNodes: placementNodes})
+			tc.action(t, snapshot, &fwk.PlacementInfo{
+				Placement: fwk.Placement{
+					NodeSelector: &v1.NodeSelector{},
+				},
+				PlacementNodes: placementNodes,
+			})
 		})
 	}
 }
