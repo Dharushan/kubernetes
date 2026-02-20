@@ -731,7 +731,7 @@ func (sched *Scheduler) evaluateNominatedNode(ctx context.Context, pod *v1.Pod, 
 		}
 		// It's not an error if NNN is in the cluster but not in the placement.
 		// This can happen during the pod group placement scheduling cycle, where we simulate multiple potential placements.
-		logger.V(4).Info("Pod's nominated node is present in the cluster but not available in the current placement", klog.KObj(pod), "node", pod.Status.NominatedNodeName)
+		logger.V(4).Info("Pod's nominated node is present in the cluster but not available in the current placement", "pod", klog.KObj(pod), "node", pod.Status.NominatedNodeName)
 		return nil, nil
 	}
 	node := []fwk.NodeInfo{nodeInfo}
