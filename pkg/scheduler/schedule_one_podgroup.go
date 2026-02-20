@@ -474,12 +474,12 @@ type placementResult struct {
 	placement *fwk.PlacementInfo
 }
 
-// podGroupPlacementSchedulingAlgorithm tries several different combinations for scheduling the pod group and selects the best one.
+// podGroupSchedulingPlacementAlgorithm tries several different combinations for scheduling the pod group and selects the best one.
 // First it runs placement generator plugins to create a list of placements.
 // Placement is a set of nodes that will be considered when scheduling a pod group.
 // Then for each placement it tries to schedule the pod group through podGroupSchedulingDefaultAlgorithm.
 // Finally, it runs placement scorer plugins to select the best placement.
-func (sched *Scheduler) podGroupPlacementSchedulingAlgorithm(ctx context.Context, schedFwk framework.Framework, podGroupInfo *framework.QueuedPodGroupInfo) podGroupAlgorithmResult {
+func (sched *Scheduler) podGroupSchedulingPlacementAlgorithm(ctx context.Context, schedFwk framework.Framework, podGroupInfo *framework.QueuedPodGroupInfo) podGroupAlgorithmResult {
 	logger := klog.FromContext(ctx)
 	allNodes, err := sched.nodeInfoSnapshot.NodeInfos().List()
 	if err != nil {
@@ -545,7 +545,7 @@ func (sched *Scheduler) podGroupAlgorithmFailure(ctx context.Context, podGroupIn
 
 func (sched *Scheduler) podGroupSchedulingAlgorithm(ctx context.Context, schedFwk framework.Framework, podGroupInfo *framework.QueuedPodGroupInfo) podGroupAlgorithmResult {
 	if utilfeature.DefaultFeatureGate.Enabled(features.TopologyAwareWorkloadScheduling) {
-		return sched.podGroupPlacementSchedulingAlgorithm(ctx, schedFwk, podGroupInfo)
+		return sched.podGroupSchedulingPlacementAlgorithm(ctx, schedFwk, podGroupInfo)
 	} else {
 		return sched.podGroupSchedulingDefaultAlgorithm(ctx, schedFwk, podGroupInfo)
 	}
