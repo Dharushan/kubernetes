@@ -628,7 +628,7 @@ func (sched *Scheduler) findNodesThatFitPod(ctx context.Context, schedFramework 
 	diagnosis := framework.Diagnosis{
 		NodeToStatus: framework.NewDefaultNodeToStatus(),
 	}
-	allNodes, err := sched.nodeInfoSnapshot.ListInPlacement()
+	allNodes, err := sched.nodeInfoSnapshot.ListNodesInPlacement()
 	if err != nil {
 		return nil, diagnosis, "", nil, err
 	}
@@ -678,7 +678,7 @@ func (sched *Scheduler) findNodesThatFitPod(ctx context.Context, schedFramework 
 		for nodeName := range preRes.NodeNames {
 			// PreRes may return nodeName(s) which do not exist; we verify
 			// node exists in the Snapshot within the selected placement.
-			if nodeInfo, err := sched.nodeInfoSnapshot.GetInPlacement(nodeName); err == nil {
+			if nodeInfo, err := sched.nodeInfoSnapshot.GetNodesInPlacement(nodeName); err == nil {
 				nodes = append(nodes, nodeInfo)
 			}
 		}
@@ -723,7 +723,7 @@ func (sched *Scheduler) evaluateNominatedNode(ctx context.Context, pod *v1.Pod, 
 		nnn = nodeHint
 	}
 
-	nodeInfo, err := sched.nodeInfoSnapshot.GetInPlacement(nnn)
+	nodeInfo, err := sched.nodeInfoSnapshot.GetNodesInPlacement(nnn)
 	if err != nil {
 		if _, err := sched.nodeInfoSnapshot.Get(nnn); err != nil {
 			return nil, err
