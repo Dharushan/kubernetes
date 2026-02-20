@@ -127,8 +127,9 @@ func AddVersionedFeaturesToExistingFeatureGates(registry VersionedRegistry) erro
 //	clientgofeaturegate.ReplaceFeatureGates(utilfeature.DefaultMutableFeatureGate)
 func ReplaceFeatureGates(newFeatureGates Gates) {
 	if replaceFeatureGatesWithWarningIndicator(newFeatureGates) {
-		// TODO (?): A new API would be needed where callers pass in a context or logger.
-		// Probably not worth it.
+		// If someone ever changes the ReplaceFeatureGates API, please make it so that the
+		// caller provides a context or logger in the new API. That by itself does not justify an
+		// API break, so there is no issue for tracking this.
 		utilruntime.HandleErrorWithContext(context.TODO(), nil, "The default feature gates implementation has already been used and now it's being overwritten. This might lead to unexpected behaviour. Check your initialization order.")
 	}
 }
