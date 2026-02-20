@@ -480,6 +480,7 @@ type placementResult struct {
 // Then for each placement it tries to schedule the pod group through podGroupSchedulingDefaultAlgorithm.
 // Finally, it runs placement scorer plugins to select the best placement.
 func (sched *Scheduler) podGroupPlacementSchedulingAlgorithm(ctx context.Context, schedFwk framework.Framework, podGroupInfo *framework.QueuedPodGroupInfo) podGroupAlgorithmResult {
+	logger := klog.FromContext(ctx)
 	allNodes, err := sched.nodeInfoSnapshot.NodeInfos().List()
 	if err != nil {
 		return sched.podGroupAlgorithmFailure(ctx, podGroupInfo, fwk.AsStatus(err))
@@ -489,7 +490,7 @@ func (sched *Scheduler) podGroupPlacementSchedulingAlgorithm(ctx context.Context
 	placements := []*fwk.PlacementInfo{
 		{
 			Placement: fwk.Placement{
-				NodeSelector: &v1.NodeSelector{},
+				NodeSelector: nil,
 			},
 			PlacementNodes: allNodes,
 		},
@@ -503,6 +504,7 @@ func (sched *Scheduler) podGroupPlacementSchedulingAlgorithm(ctx context.Context
 	successfulResults := make([]placementResult, 0, len(placements))
 
 	for i, placement := range placements {
+		logger.V(3).Info("Setting placement in snapshot", "placementSelector", placement.NodeSelector)
 		sched.nodeInfoSnapshot.SetPlacement(placement)
 		result := sched.podGroupSchedulingDefaultAlgorithm(ctx, schedFwk, podGroupInfo)
 		sched.nodeInfoSnapshot.ClearPlacement()
@@ -524,9 +526,7 @@ func (sched *Scheduler) podGroupPlacementSchedulingAlgorithm(ctx context.Context
 	}
 
 	// TODO: kubernetes/enhancements#5732 - run placement scorer plugins to select the best placement
-	result := successfulResults[0].podGroupAlgorithmResult
-
-	return result
+	return successfulResults[0].podGroupAlgorithmResult
 }
 
 // podGroupAlgorithmFailure creates podGroupAlgorithmResult in cases where a podgroup-wide error occurred.
