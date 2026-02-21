@@ -39,6 +39,7 @@ import (
 	corelisters "k8s.io/client-go/listers/core/v1"
 	k8stesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/component-base/metrics/legacyregistry"
 	"k8s.io/component-base/metrics/testutil"
 	"k8s.io/endpointslice/metrics"
 	"k8s.io/endpointslice/topologycache"
@@ -1458,54 +1459,49 @@ endpoint_slice_controller_endpoints_removed_per_sync_count 1
 }
 
 func TestReconcileEndpointSlicesMetrics_GaugeUpdates(t *testing.T) {
+	setupMetrics()
+	t.Cleanup(setupMetrics)
+
 	client := newClientset()
 	namespace := "test"
 	svc, _ := newServiceAndEndpointMeta("foo", namespace)
 
 	r := newReconciler(client, []*corev1.Node{{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}}, defaultMaxEndpointsPerSlice)
 
-	// Establish a deterministic baseline (no endpoints and trafficDistribution=nil).
-	reconcileHelper(t, r, &svc, []*corev1.Pod{}, []*discovery.EndpointSlice{}, time.Now())
-	baselineSlices := fetchEndpointSlices(t, client, namespace)
-	if len(baselineSlices) != 1 {
-		t.Fatalf("expected 1 baseline EndpointSlice, got %d", len(baselineSlices))
-	}
-
-	endpointsDesiredBefore, err := testutil.GetGaugeMetricValue(metrics.EndpointsDesired.WithLabelValues())
-	handleErr(t, err, "endpoints_desired")
-	numEndpointSlicesBefore, err := testutil.GetGaugeMetricValue(metrics.NumEndpointSlices.WithLabelValues())
-	handleErr(t, err, "num_endpoint_slices")
-	desiredEndpointSlicesBefore, err := testutil.GetGaugeMetricValue(metrics.DesiredEndpointSlices.WithLabelValues())
-	handleErr(t, err, "desired_endpoint_slices")
-	preferCloseServicesBefore, err := testutil.GetGaugeMetricValue(metrics.ServicesCountByTrafficDistribution.WithLabelValues(corev1.ServiceTrafficDistributionPreferClose))
-	handleErr(t, err, "services_count_by_traffic_distribution[traffic_distribution=PreferClose]")
-
-	// Drive a real reconcile path that updates gauge metrics.
 	svc.Spec.TrafficDistribution = ptr.To(corev1.ServiceTrafficDistributionPreferClose)
-	keepPod := newPod(1, namespace, true, 1, false)
-	newDesiredPod := newPod(2, namespace, true, 1, false)
-	reconcileHelper(t, r, &svc, []*corev1.Pod{keepPod, newDesiredPod}, []*discovery.EndpointSlice{&baselineSlices[0]}, time.Now())
+	if _, err := client.CoreV1().Services(namespace).Create(context.TODO(), &svc, metav1.CreateOptions{}); err != nil {
+		t.Fatalf("Expected no error creating Service, got: %v", err)
+	}
 
-	endpointsDesiredAfter, err := testutil.GetGaugeMetricValue(metrics.EndpointsDesired.WithLabelValues())
-	handleErr(t, err, "endpoints_desired")
-	numEndpointSlicesAfter, err := testutil.GetGaugeMetricValue(metrics.NumEndpointSlices.WithLabelValues())
-	handleErr(t, err, "num_endpoint_slices")
-	desiredEndpointSlicesAfter, err := testutil.GetGaugeMetricValue(metrics.DesiredEndpointSlices.WithLabelValues())
-	handleErr(t, err, "desired_endpoint_slices")
-	preferCloseServicesAfter, err := testutil.GetGaugeMetricValue(metrics.ServicesCountByTrafficDistribution.WithLabelValues(corev1.ServiceTrafficDistributionPreferClose))
-	handleErr(t, err, "services_count_by_traffic_distribution[traffic_distribution=PreferClose]")
+	// Reconcile with exactly 2 pods to deterministically set gauge metric values.
+	pod1 := newPod(1, namespace, true, 1, false)
+	pod2 := newPod(2, namespace, true, 1, false)
+	reconcileHelper(t, r, &svc, []*corev1.Pod{pod1, pod2}, []*discovery.EndpointSlice{}, time.Unix(0, 0))
 
-	if got := endpointsDesiredAfter - endpointsDesiredBefore; got != 2 {
-		t.Fatalf("expected endpoints_desired delta to be 2, got %v", got)
-	}
-	if got := numEndpointSlicesAfter - numEndpointSlicesBefore; got != 0 {
-		t.Fatalf("expected num_endpoint_slices delta to be 0, got %v", got)
-	}
-	if got := desiredEndpointSlicesAfter - desiredEndpointSlicesBefore; got != 0 {
-		t.Fatalf("expected desired_endpoint_slices delta to be 0, got %v", got)
-	}
-	if got := preferCloseServicesAfter - preferCloseServicesBefore; got != 1 {
-		t.Fatalf("expected services_count_by_traffic_distribution{traffic_distribution=PreferClose} delta to be 1, got %v", got)
+	want := `
+# HELP endpoint_slice_controller_desired_endpoint_slices [BETA] Number of EndpointSlices that would exist with perfect endpoint allocation
+# TYPE endpoint_slice_controller_desired_endpoint_slices gauge
+endpoint_slice_controller_desired_endpoint_slices 1
+# HELP endpoint_slice_controller_endpoints_desired [BETA] Number of endpoints desired
+# TYPE endpoint_slice_controller_endpoints_desired gauge
+endpoint_slice_controller_endpoints_desired 2
+# HELP endpoint_slice_controller_num_endpoint_slices [BETA] Number of EndpointSlices
+# TYPE endpoint_slice_controller_num_endpoint_slices gauge
+endpoint_slice_controller_num_endpoint_slices 1
+# HELP endpoint_slice_controller_services_count_by_traffic_distribution [BETA] Number of Services using some specific trafficDistribution
+# TYPE endpoint_slice_controller_services_count_by_traffic_distribution gauge
+endpoint_slice_controller_services_count_by_traffic_distribution{traffic_distribution="PreferClose"} 1
+`
+
+	if err := testutil.GatherAndCompare(
+		legacyregistry.DefaultGatherer,
+		strings.NewReader(want),
+		"endpoint_slice_controller_endpoints_desired",
+		"endpoint_slice_controller_num_endpoint_slices",
+		"endpoint_slice_controller_desired_endpoint_slices",
+		"endpoint_slice_controller_services_count_by_traffic_distribution",
+	); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -2661,7 +2657,12 @@ func expectMetrics(t *testing.T, em expectedMetrics) {
 		t.Errorf("Expected endpointSliceSyncErrors to be %d, got %v", em.syncErrors, actualSyncErrors)
 	}
 
-	for _, trafficDistribution := range []string{"PreferClose", "ImplementationSpecific"} {
+	for _, trafficDistribution := range []string{
+		"PreferClose",
+		"PreferSameZone",
+		"PreferSameNode",
+		"ImplementationSpecific",
+	} {
 		gotServicesCount, err := testutil.GetGaugeMetricValue(metrics.ServicesCountByTrafficDistribution.WithLabelValues(trafficDistribution))
 		var wantServicesCount int
 		if em.servicesCountByTrafficDistribution != nil {
