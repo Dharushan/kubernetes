@@ -3978,52 +3978,93 @@ func BuildNodeInfos(nodes []*v1.Node) []fwk.NodeInfo {
 	return res
 }
 
-// TestPluginEvaluationTotalIncrementsOnFilterExecution tests that the PluginEvaluationTotal metric increments on filter execution.
-func TestPluginEvaluationTotalIncrementsOnFilterExecution(t *testing.T) {
+// TestPluginEvaluationTotalExposition verifies PluginEvaluationTotal is emitted via real framework execution paths
+func TestPluginEvaluationTotalExposition(t *testing.T) {
 	_, ctx := ktesting.NewTestContext(t)
-
-	registry := Registry{}
-	cfgPls := &config.Plugins{}
-	pluginName := "plugin-eval-filter"
-
-	pl := &TestPlugin{name: pluginName, inj: injectedResult{FilterStatus: int(fwk.Success)}}
-	if err := registry.Register(pluginName, func(_ context.Context, _ runtime.Object, _ fwk.Handle) (fwk.Plugin, error) {
-		return pl, nil
-	}); err != nil {
-		t.Fatalf("failed to register filter plugin %q: %v", pluginName, err)
-	}
-	cfgPls.Filter.Enabled = append(cfgPls.Filter.Enabled, config.Plugin{Name: pluginName})
-
-	profile := config.KubeSchedulerProfile{
-		SchedulerName: testProfileName,
-		Plugins:       cfgPls,
-	}
-
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	f, err := newFrameworkWithQueueSortAndBind(ctx, registry, profile)
-	if err != nil {
-		t.Fatalf("failed to create framework: %v", err)
-	}
-	defer func() { _ = f.Close() }()
+	metrics.PluginEvaluationTotal.Reset()
 
-	m := metrics.PluginEvaluationTotal.WithLabelValues(pluginName, metrics.Filter, testProfileName)
-	before, err := testutil.GetCounterMetricValue(m)
-	if err != nil {
-		t.Fatalf("failed to get %s before: %v", metrics.PluginEvaluationTotal.Name, err)
+	registry := Registry{}
+
+	const (
+		preFilterPluginName = "plugin-eval-prefilter"
+		filterPluginNameA   = "plugin-eval-filter-a"
+		filterPluginNameB   = "plugin-eval-filter-b"
+		profileName2        = "test-profile-2"
+	)
+
+	preFilterPl := &TestPlugin{name: preFilterPluginName, inj: injectedResult{PreFilterStatus: int(fwk.Success)}}
+	if err := registry.Register(preFilterPluginName, func(_ context.Context, _ runtime.Object, _ fwk.Handle) (fwk.Plugin, error) {
+		return preFilterPl, nil
+	}); err != nil {
+		t.Fatalf("failed to register prefilter plugin %q: %v", preFilterPluginName, err)
 	}
 
-	state := framework.NewCycleState()
-	if st := f.RunFilterPlugins(ctx, state, pod, nil); st != nil && !st.IsSuccess() {
+	filterPlA := &TestPlugin{name: filterPluginNameA, inj: injectedResult{FilterStatus: int(fwk.Success)}}
+	if err := registry.Register(filterPluginNameA, func(_ context.Context, _ runtime.Object, _ fwk.Handle) (fwk.Plugin, error) {
+		return filterPlA, nil
+	}); err != nil {
+		t.Fatalf("failed to register filter plugin %q: %v", filterPluginNameA, err)
+	}
+
+	filterPlB := &TestPlugin{name: filterPluginNameB, inj: injectedResult{FilterStatus: int(fwk.Success)}}
+	if err := registry.Register(filterPluginNameB, func(_ context.Context, _ runtime.Object, _ fwk.Handle) (fwk.Plugin, error) {
+		return filterPlB, nil
+	}); err != nil {
+		t.Fatalf("failed to register filter plugin %q: %v", filterPluginNameB, err)
+	}
+
+	// Profile 1: exercise PreFilter and Filter extension points.
+	cfgPls1 := &config.Plugins{}
+	cfgPls1.PreFilter.Enabled = append(cfgPls1.PreFilter.Enabled, config.Plugin{Name: preFilterPluginName})
+	cfgPls1.Filter.Enabled = append(cfgPls1.Filter.Enabled, config.Plugin{Name: filterPluginNameA})
+	profile1 := config.KubeSchedulerProfile{
+		SchedulerName: testProfileName,
+		Plugins:       cfgPls1,
+	}
+
+	f1, err := newFrameworkWithQueueSortAndBind(ctx, registry, profile1, WithSnapshotSharedLister(cache.NewEmptySnapshot()))
+	if err != nil {
+		t.Fatalf("failed to create framework (profile=%q): %v", testProfileName, err)
+	}
+	defer func() { _ = f1.Close() }()
+
+	state1 := framework.NewCycleState()
+	if _, st, _ := f1.RunPreFilterPlugins(ctx, state1, pod); st != nil && !st.IsSuccess() {
+		t.Fatalf("RunPreFilterPlugins returned unexpected status: %v", st)
+	}
+	if st := f1.RunFilterPlugins(ctx, state1, pod, nil); st != nil && !st.IsSuccess() {
 		t.Fatalf("RunFilterPlugins returned unexpected status: %v", st)
 	}
 
-	after, err := testutil.GetCounterMetricValue(m)
-	if err != nil {
-		t.Fatalf("failed to get %s after: %v", metrics.PluginEvaluationTotal.Name, err)
+	// Profile 2: exercise a different plugin and profile label on Filter.
+	cfgPls2 := &config.Plugins{}
+	cfgPls2.Filter.Enabled = append(cfgPls2.Filter.Enabled, config.Plugin{Name: filterPluginNameB})
+	profile2 := config.KubeSchedulerProfile{
+		SchedulerName: profileName2,
+		Plugins:       cfgPls2,
 	}
-	if gotDelta := after - before; gotDelta != 1 {
-		t.Fatalf("unexpected %s delta: got %v, want 1 (before=%v after=%v)", metrics.PluginEvaluationTotal.Name, gotDelta, before, after)
+
+	f2, err := newFrameworkWithQueueSortAndBind(ctx, registry, profile2, WithSnapshotSharedLister(cache.NewEmptySnapshot()))
+	if err != nil {
+		t.Fatalf("failed to create framework (profile=%q): %v", profileName2, err)
+	}
+	defer func() { _ = f2.Close() }()
+
+	state2 := framework.NewCycleState()
+	if st := f2.RunFilterPlugins(ctx, state2, pod, nil); st != nil && !st.IsSuccess() {
+		t.Fatalf("RunFilterPlugins returned unexpected status: %v", st)
+	}
+
+	want := `# HELP scheduler_plugin_evaluation_total Number of attempts to schedule pods by each plugin and the extension point (available only in PreFilter, Filter, PreScore, and Score).
+# TYPE scheduler_plugin_evaluation_total counter
+scheduler_plugin_evaluation_total{extension_point="Filter",plugin="plugin-eval-filter-a",profile="test-profile"} 1
+scheduler_plugin_evaluation_total{extension_point="Filter",plugin="plugin-eval-filter-b",profile="test-profile-2"} 1
+scheduler_plugin_evaluation_total{extension_point="PreFilter",plugin="plugin-eval-prefilter",profile="test-profile"} 1
+`
+	if err := testutil.GatherAndCompare(metrics.GetGather(), strings.NewReader(want), metrics.PluginEvaluationTotal.Name); err != nil {
+		t.Fatal(err)
 	}
 }
