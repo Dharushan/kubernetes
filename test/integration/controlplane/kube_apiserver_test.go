@@ -52,7 +52,7 @@ import (
 	"k8s.io/kubernetes/test/integration/etcd"
 	"k8s.io/kubernetes/test/integration/framework"
 
-	flagzv1alpha1 "k8s.io/apiserver/pkg/server/flagz/api/v1alpha1"
+	flagzv1beta1 "k8s.io/apiserver/pkg/server/flagz/api/v1beta1"
 	v1alpha1 "k8s.io/apiserver/pkg/server/statusz/api/v1alpha1"
 )
 
@@ -150,10 +150,10 @@ func TestFlagz(t *testing.T) {
 	}
 
 	wantBodyStr := "apiserver flagz\nWarning: This endpoint is not meant to be machine parseable"
-	wantBodyJSON := &flagzv1alpha1.Flagz{
+	wantBodyJSON := &flagzv1beta1.Flagz{
 		TypeMeta: metav1.TypeMeta{
 			Kind:       "Flagz",
-			APIVersion: "config.k8s.io/v1alpha1",
+			APIVersion: "config.k8s.io/v1beta1",
 		},
 		ObjectMeta: metav1.ObjectMeta{
 			Name: "apiserver",
@@ -164,8 +164,8 @@ func TestFlagz(t *testing.T) {
 		name               string
 		acceptHeader       string
 		wantStatus         int
-		wantBodySub        string               // for text/plain
-		wantStructuredBody *flagzv1alpha1.Flagz // for structured responses (JSON/YAML/CBOR)
+		wantBodySub        string              // for text/plain
+		wantStructuredBody *flagzv1beta1.Flagz // for structured responses (JSON/YAML/CBOR)
 	}{
 		{
 			name:         "text plain response",
@@ -175,7 +175,7 @@ func TestFlagz(t *testing.T) {
 		},
 		{
 			name:               "structured json response",
-			acceptHeader:       "application/json;v=v1alpha1;g=config.k8s.io;as=Flagz",
+			acceptHeader:       "application/json;v=v1beta1;g=config.k8s.io;as=Flagz",
 			wantStatus:         http.StatusOK,
 			wantStructuredBody: wantBodyJSON,
 		},
@@ -197,7 +197,7 @@ func TestFlagz(t *testing.T) {
 		},
 		{
 			name:         "application/json with missing as",
-			acceptHeader: "application/json;v=v1alpha1;g=config.k8s.io",
+			acceptHeader: "application/json;v=v1beta1;g=config.k8s.io",
 			wantStatus:   http.StatusNotAcceptable,
 		},
 		{
@@ -214,13 +214,13 @@ func TestFlagz(t *testing.T) {
 		},
 		{
 			name:               "structured cbor response",
-			acceptHeader:       "application/cbor;v=v1alpha1;g=config.k8s.io;as=Flagz",
+			acceptHeader:       "application/cbor;v=v1beta1;g=config.k8s.io;as=Flagz",
 			wantStatus:         http.StatusOK,
 			wantStructuredBody: wantBodyJSON,
 		},
 		{
 			name:               "structured yaml response",
-			acceptHeader:       "application/yaml;v=v1alpha1;g=config.k8s.io;as=Flagz",
+			acceptHeader:       "application/yaml;v=v1beta1;g=config.k8s.io;as=Flagz",
 			wantStatus:         http.StatusOK,
 			wantStructuredBody: wantBodyJSON,
 		},
@@ -245,7 +245,7 @@ func TestFlagz(t *testing.T) {
 					}
 				}
 				if tc.wantStructuredBody != nil {
-					var got flagzv1alpha1.Flagz
+					var got flagzv1beta1.Flagz
 					unmarshalResponse(t, tc.acceptHeader, raw, &got)
 					// Only check static fields, since others are dynamic
 					if got.TypeMeta != tc.wantStructuredBody.TypeMeta {

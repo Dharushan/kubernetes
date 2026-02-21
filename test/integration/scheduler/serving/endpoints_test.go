@@ -31,7 +31,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	flagzv1alpha1 "k8s.io/apiserver/pkg/server/flagz/api/v1alpha1"
+	flagzv1beta1 "k8s.io/apiserver/pkg/server/flagz/api/v1beta1"
 	"k8s.io/apiserver/pkg/server/statusz/api/v1alpha1"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/client-go/util/retry"
@@ -257,10 +257,10 @@ func TestSchedulerZPages(t *testing.T) {
 	}
 
 	flagzWantBodyStr := "kube-scheduler flagz\nWarning: This endpoint is not meant to be machine parseable"
-	flagzWantBodyJSON := &flagzv1alpha1.Flagz{
+	flagzWantBodyJSON := &flagzv1beta1.Flagz{
 		TypeMeta: metav1.TypeMeta{
 			Kind:       "Flagz",
-			APIVersion: "config.k8s.io/v1alpha1",
+			APIVersion: "config.k8s.io/v1beta1",
 		},
 		ObjectMeta: metav1.ObjectMeta{
 			Name: "kube-scheduler",
@@ -325,8 +325,8 @@ func TestSchedulerZPages(t *testing.T) {
 		name         string
 		acceptHeader string
 		wantStatus   int
-		wantBodySub  string               // for text/plain
-		wantJSON     *flagzv1alpha1.Flagz // for structured json
+		wantBodySub  string              // for text/plain
+		wantJSON     *flagzv1beta1.Flagz // for structured json
 	}{
 		{
 			name:         "text plain response",
@@ -336,7 +336,7 @@ func TestSchedulerZPages(t *testing.T) {
 		},
 		{
 			name:         "structured json response",
-			acceptHeader: "application/json;v=v1alpha1;g=config.k8s.io;as=Flagz",
+			acceptHeader: "application/json;v=v1beta1;g=config.k8s.io;as=Flagz",
 			wantStatus:   http.StatusOK,
 			wantJSON:     flagzWantBodyJSON,
 		},
@@ -358,7 +358,7 @@ func TestSchedulerZPages(t *testing.T) {
 		},
 		{
 			name:         "application/json with missing as",
-			acceptHeader: "application/json;v=v1alpha1;g=config.k8s.io",
+			acceptHeader: "application/json;v=v1beta1;g=config.k8s.io",
 			wantStatus:   http.StatusNotAcceptable,
 		},
 		{
@@ -460,7 +460,7 @@ func TestSchedulerZPages(t *testing.T) {
 					}
 				}
 				if tc.wantJSON != nil {
-					var got flagzv1alpha1.Flagz
+					var got flagzv1beta1.Flagz
 					if err := json.Unmarshal(body, &got); err != nil {
 						t.Fatalf("error unmarshalling JSON: %v", err)
 					}

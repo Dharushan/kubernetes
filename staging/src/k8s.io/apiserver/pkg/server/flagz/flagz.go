@@ -34,7 +34,7 @@ import (
 	"k8s.io/apiserver/pkg/endpoints/request"
 	"k8s.io/apiserver/pkg/endpoints/responsewriter"
 	"k8s.io/apiserver/pkg/features"
-	v1alpha1 "k8s.io/apiserver/pkg/server/flagz/api/v1alpha1"
+	v1beta1 "k8s.io/apiserver/pkg/server/flagz/api/v1beta1"
 	"k8s.io/apiserver/pkg/server/flagz/negotiate"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 )
@@ -43,7 +43,7 @@ const (
 	DefaultFlagzPath = "/flagz"
 	Kind             = "Flagz"
 	GroupName        = "config.k8s.io"
-	Version          = "v1alpha1"
+	Version          = "v1beta1"
 )
 
 // flagzCodecFactory wraps a CodecFactory to filter out unsupported media types (like protobuf)
@@ -68,7 +68,7 @@ func Install(m mux, componentName string, flagReader Reader, opts ...Option) {
 	}
 
 	scheme := runtime.NewScheme()
-	utilruntime.Must(v1alpha1.AddToScheme(scheme))
+	utilruntime.Must(v1beta1.AddToScheme(scheme))
 	filteredCodecFactory, err := newFlagzCodecFactory(scheme, componentName, reg.reader)
 	if err != nil {
 		utilruntime.HandleError(err)
@@ -268,9 +268,9 @@ func writeStructuredResponse(obj runtime.Object, serializer runtime.NegotiatedSe
 	)
 }
 
-func flagz(componentName string, flagReader Reader) *v1alpha1.Flagz {
+func flagz(componentName string, flagReader Reader) *v1beta1.Flagz {
 	flags := flagReader.GetFlagz()
-	return &v1alpha1.Flagz{
+	return &v1beta1.Flagz{
 		TypeMeta: metav1.TypeMeta{
 			Kind:       Kind,
 			APIVersion: fmt.Sprintf("%s/%s", GroupName, Version),
