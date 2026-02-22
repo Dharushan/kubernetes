@@ -2077,6 +2077,7 @@ var _ = framework.SIGDescribe("node")(framework.WithLabel("DRA"), func() {
 				PodGroupName: &podGroup.Name,
 			}
 			b.Create(tCtx, claim, pod)
+			b.TestPod(tCtx, pod)
 		})
 	}
 
