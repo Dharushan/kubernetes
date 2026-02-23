@@ -187,7 +187,8 @@ func (cache *cacheImpl) UpdateSnapshot(logger klog.Logger, nodeSnapshot *Snapsho
 	defer cache.mu.Unlock()
 
 	if nodeSnapshot.placementNodes != nil {
-		return fmt.Errorf("can't update snapshot when placement is set")
+		logger.Error(nil, "UpdateSnapshot called with assumed placement. This is unexpected. Placement will be cleared.")
+		nodeSnapshot.ForgetPlacement()
 	}
 
 	// Get the last generation of the snapshot.
