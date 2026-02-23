@@ -1485,6 +1485,10 @@ func runGenericScorePlugins[T any](ctx context.Context, p fwk.Parallelizer, numC
 	defer cancel()
 	statusCh := parallelize.NewResultChannel[*fwk.Status]()
 
+	if len(plugins) == 0 {
+		return nil
+	}
+
 	pluginCandidateScores := make([][]T, len(plugins))
 	for i := 0; i < len(plugins); i++ {
 		pluginCandidateScores[i] = make([]T, numCandidates)
