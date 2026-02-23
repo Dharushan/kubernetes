@@ -638,8 +638,8 @@ func (h HostPortInfo) sanitize(ip, protocol *string) {
 	}
 }
 
-// PodGroupInfo is a wrapper around the PodGroup API object together with a list of pods that belong to the pod group.
-// Typically used as an input to workload scheduling cycle plugins.
+// PodGroupInfo is a wrapper around the PodGroup API object together with a list of unscheduled pods that belong to the pod group.
+// Typically used as an input to pod group scheduling cycle plugins.
 type PodGroupInfo interface {
 	// GetUnscheduledPods returns pods that are currently being considered for scheduling.
 	// It can be useful to also retrieve the scheduled (assumed or assigned) pods.
@@ -653,17 +653,14 @@ type PodGroupInfo interface {
 	GetNamespace() string
 }
 
-// Placement determines the nodes to be considered when scheduling a pod group.
-// Workload scheduling cycle can check multiple placements and select the one that results
+// Placement determines the resources to be considered when scheduling a pod group.
+// Pod group scheduling cycle can check multiple placements and select the one that results
 // in the best pod assignments.
 type Placement struct {
 	// NodeSelector specifies the node constraints for this Placement.
-	// For Topology this is derived from topology labels (e.g., all nodes with label
+	// For Topology this is derived from topology labels (e.g. all nodes with label
 	// 'topology-rack: rack-1').
-	// For DRA, this selector would be constructed based on nodeSelector from
-	// DRA's AllocationResult from DRAAllocations.
-	// All pods within the PodGroup, when being evaluated against this Placement,
-	// are restricted to the nodes matching this NodeSelector.
+	// Must be a valid node selector or nil if the placement matches all nodes.
 	NodeSelector *v1.NodeSelector
 }
 
@@ -677,9 +674,9 @@ type PlacementInfo struct {
 	PlacementNodes []NodeInfo
 }
 
-// AssumedPlacementInfo holds the temporary assignments of pods in a pod group to nodes for a placement.
+// PodGroupAssignments holds the temporary assignments of pods in a pod group to nodes for a placement.
 // Can be used in the workload scheduling cycle to assume / nominate the pods once the best placement is found.
-type AssumedPlacementInfo struct {
+type PodGroupAssignments struct {
 	*PlacementInfo
 	// UnscheduledPodsToNodes maps pods (by UID) to the nodes (by name) that were determined for a given placement
 	// during the workload scheduling cycle.

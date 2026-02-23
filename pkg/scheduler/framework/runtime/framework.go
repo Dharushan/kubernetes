@@ -1392,7 +1392,7 @@ func (f *frameworkImpl) newPodScorePluginWrapper(ctx context.Context, pl fwk.Sco
 // It returns a list that stores scores from each plugin and total score for each Placement.
 // It also returns *Status, which is set to non-success if any of the plugins returns
 // a non-success status.
-func (f *frameworkImpl) RunPlacementScorePlugins(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placements []*fwk.AssumedPlacementInfo) (ns []fwk.PlacementPluginScores, status *fwk.Status) {
+func (f *frameworkImpl) RunPlacementScorePlugins(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placements []*fwk.PodGroupAssignments) (ns []fwk.PlacementPluginScores, status *fwk.Status) {
 	startTime := time.Now()
 	defer func() {
 		metrics.FrameworkExtensionPointDuration.WithLabelValues(metrics.PlacementScore, status.Code().String(), f.profileName).Observe(metrics.SinceInSeconds(startTime))
@@ -1426,7 +1426,7 @@ func (f *frameworkImpl) RunPlacementScorePlugins(ctx context.Context, state fwk.
 	return ns, nil
 }
 
-func (f *frameworkImpl) runPlacementScorePlugin(ctx context.Context, pl fwk.PlacementScorerPlugin, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placement *fwk.AssumedPlacementInfo) (int64, *fwk.Status) {
+func (f *frameworkImpl) runPlacementScorePlugin(ctx context.Context, pl fwk.PlacementScorerPlugin, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placement *fwk.PodGroupAssignments) (int64, *fwk.Status) {
 	if !state.ShouldRecordPluginMetrics() {
 		return pl.ScorePlacement(ctx, state, podGroup, placement)
 	}
@@ -1446,7 +1446,7 @@ func (f *frameworkImpl) runPlacementScoreExtension(ctx context.Context, pl fwk.P
 	return status
 }
 
-func (f *frameworkImpl) newPlacementScorePluginWrapper(ctx context.Context, pl fwk.PlacementScorerPlugin, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placements []*fwk.AssumedPlacementInfo) scorePluginWrapper[fwk.PlacementScore] {
+func (f *frameworkImpl) newPlacementScorePluginWrapper(ctx context.Context, pl fwk.PlacementScorerPlugin, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placements []*fwk.PodGroupAssignments) scorePluginWrapper[fwk.PlacementScore] {
 	return scorePluginWrapper[fwk.PlacementScore]{
 		score: func(nodeIndex int) (fwk.PlacementScore, *fwk.Status) {
 			r, s := f.runPlacementScorePlugin(ctx, pl, state, podGroup, placements[nodeIndex])
