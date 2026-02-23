@@ -1372,7 +1372,7 @@ func (f *frameworkImpl) newPodScorePluginWrapper(ctx context.Context, pl fwk.Sco
 		score: func(nodeIndex int) (fwk.NodeScore, *fwk.Status) {
 			r, s := f.runScorePlugin(ctx, pl, state, pod, nodes[nodeIndex])
 			if !s.IsSuccess() {
-				return fwk.NodeScore{}, s
+				return fwk.NodeScore{}, fwk.AsStatus(fmt.Errorf("running Score plugins: %w", s.AsError())).WithPlugin(pl.Name())
 			}
 			return fwk.NodeScore{
 				Name:  nodes[nodeIndex].Node().Name,
@@ -1383,7 +1383,11 @@ func (f *frameworkImpl) newPodScorePluginWrapper(ctx context.Context, pl fwk.Sco
 			if pl.ScoreExtensions() == nil {
 				return nil
 			}
-			return f.runScoreExtension(ctx, pl, state, pod, scores)
+			status := f.runScoreExtension(ctx, pl, state, pod, scores)
+			if !status.IsSuccess() {
+				return fwk.AsStatus(fmt.Errorf("running Normalize on Score plugins: %w", status.AsError())).WithPlugin(pl.Name())
+			}
+			return nil
 		},
 	}
 }
@@ -1451,7 +1455,7 @@ func (f *frameworkImpl) newPlacementScorePluginWrapper(ctx context.Context, pl f
 		score: func(nodeIndex int) (fwk.PlacementScore, *fwk.Status) {
 			r, s := f.runPlacementScorePlugin(ctx, pl, state, podGroup, placements[nodeIndex])
 			if !s.IsSuccess() {
-				return fwk.PlacementScore{}, s
+				return fwk.PlacementScore{}, fwk.AsStatus(fmt.Errorf("running PlacementScore plugins: %w", s.AsError())).WithPlugin(pl.Name())
 			}
 			return fwk.PlacementScore{
 				Placement: placements[nodeIndex].PlacementInfo,
@@ -1462,7 +1466,11 @@ func (f *frameworkImpl) newPlacementScorePluginWrapper(ctx context.Context, pl f
 			if pl.PlacementScoreExtensions() == nil {
 				return nil
 			}
-			return f.runPlacementScoreExtension(ctx, pl, state, podGroup, scores)
+			status := f.runPlacementScoreExtension(ctx, pl, state, podGroup, scores)
+			if !status.IsSuccess() {
+				return fwk.AsStatus(fmt.Errorf("running Normalize on PlacementScore plugins: %w", status.AsError())).WithPlugin(pl.Name())
+			}
+			return nil
 		},
 	}
 }
