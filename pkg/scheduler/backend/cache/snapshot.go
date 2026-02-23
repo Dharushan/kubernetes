@@ -290,16 +290,16 @@ func (s *Snapshot) forgetAllAssumedPods(logger klog.Logger) {
 	utilruntime.HandleErrorWithLogger(logger, nil, "Found assumed pods in the snapshot that were not forgotten", "assumedPodsCount", len(s.assumedPods))
 }
 
-// SetPlacement sets placement context in the snapshot.
+// AssumePlacement sets placement context in the snapshot.
 // The snapshot should not be updated while placement is set.
 // The placement should be unset with ClearPlacement once it's no longer needed.
 // Using this function with a placement already set will replace the previous placement.
 // This function should only be used by the scheduler to limit the node candidates for scheduling.
 // This function is not thread safe.
-func (s *Snapshot) SetPlacement(placement *fwk.PlacementInfo) error {
+func (s *Snapshot) AssumePlacement(placement *fwk.PlacementInfo) error {
 	if placement.NodeSelector == nil {
 		// nil selector means all nodes in the cluster
-		s.ClearPlacement()
+		s.ForgetPlacement()
 		return nil
 	}
 	s.placementNodes = &placementNodes{
@@ -309,11 +309,11 @@ func (s *Snapshot) SetPlacement(placement *fwk.PlacementInfo) error {
 	for _, node := range placement.PlacementNodes {
 		snapshotNode, ok := s.nodeInfoMap[node.Node().Name]
 		if !ok {
-			s.ClearPlacement()
+			s.ForgetPlacement()
 			return fmt.Errorf("node %s in placement is not present in snapshot", node.Node().Name)
 		}
 		if snapshotNode != node {
-			s.ClearPlacement()
+			s.ForgetPlacement()
 			return fmt.Errorf("node %s in placement is not the same instance as in the snapshot", node.Node().Name)
 		}
 		s.placementNodes.nodeInfoSet.Insert(node.Node().Name)
@@ -321,10 +321,10 @@ func (s *Snapshot) SetPlacement(placement *fwk.PlacementInfo) error {
 	return nil
 }
 
-// ClearPlacement clears placement.
+// ForgetPlacement clears placement.
 // This function should only be used by the scheduler once the pods have been considered for that placement.
 // This function is not thread safe.
-func (s *Snapshot) ClearPlacement() {
+func (s *Snapshot) ForgetPlacement() {
 	s.placementNodes = nil
 }
 

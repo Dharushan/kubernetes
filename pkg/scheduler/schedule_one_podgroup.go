@@ -505,9 +505,9 @@ func (sched *Scheduler) podGroupSchedulingPlacementAlgorithm(ctx context.Context
 
 	for i, placement := range placements {
 		logger.V(3).Info("Setting placement in snapshot", "placementSelector", placement.NodeSelector)
-		sched.nodeInfoSnapshot.SetPlacement(placement)
+		sched.nodeInfoSnapshot.AssumePlacement(placement)
 		result := sched.podGroupSchedulingDefaultAlgorithm(ctx, schedFwk, podGroupInfo)
-		sched.nodeInfoSnapshot.ClearPlacement()
+		sched.nodeInfoSnapshot.ForgetPlacement()
 
 		results[i] = placementResult{
 			podGroupAlgorithmResult: result,
