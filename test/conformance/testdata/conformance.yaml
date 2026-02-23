@@ -2573,6 +2573,14 @@
     and status.observedGeneration are updated as expected.
   release: v1.35
   file: test/e2e/node/pods.go
+- testname: Pods Generation, condition observedGeneration
+  codename: '[sig-node] Pods Extended (pod generation) Pod Generation pod observedGeneration
+    field set in pod conditions [MinimumKubeletVersion:1.34] [Conformance]'
+  description: Create a Pod with an invalid image so conditions report observedGeneration
+    at generation 1, then update the image to a valid one and verify all pod conditions
+    reflect the incremented observedGeneration.
+  release: v1.36
+  file: test/e2e/node/pods.go
 - testname: Pods, QOS
   codename: '[sig-node] Pods Extended Pods Set QOS Class should be set on Pods with
     matching resource requests and limits for memory and cpu [Conformance]'
