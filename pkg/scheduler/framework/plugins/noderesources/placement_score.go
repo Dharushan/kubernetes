@@ -47,6 +47,7 @@ func NewPlacementBinPacking(_ context.Context, plArgs runtime.Object, fh fwk.Han
 func (pl *PlacementBinPacking) ScorePlacement(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, podGroupAssignments *fwk.PodGroupAssignments) (int64, *fwk.Status) {
 	logger := klog.FromContext(ctx)
 	requested := []int64{}
+	// Calculate requests for the pods scheduled for this placement
 	for _, pod := range podGroup.GetUnscheduledPods() {
 		nodeName, ok := podGroupAssignments.UnscheduledPodsToNodes[pod.UID]
 		if !ok {
@@ -66,11 +67,13 @@ func (pl *PlacementBinPacking) ScorePlacement(ctx context.Context, state fwk.Pod
 	}
 	allocatable := make([]int64, len(requested))
 	allocated := make([]int64, len(requested))
+	// Calculate resources on all nodes in this placement
 	for _, node := range podGroupAssignments.PlacementNodes {
 		nodeAllocatable, nodeAllocated := pl.calculateNodeAllocatableRequest(ctx, node, requested, nil)
 		for i := range requested {
 			allocatable[i] += nodeAllocatable[i]
 			allocated[i] += nodeAllocated[i]
+			// requested includes both the already existing pods and the pods that are being scheduled for this placement
 			requested[i] += nodeAllocated[i]
 		}
 	}
