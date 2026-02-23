@@ -286,7 +286,7 @@ type PluginScore struct {
 }
 
 type PlacementPluginScores struct {
-	// Placement is the placement info that can be used to idenfity a specific placement
+	// Placement is the placement info that can be used to identify a specific placement
 	Placement *PlacementInfo
 	// Scores is scores from plugins and extenders.
 	Scores []PluginScore
