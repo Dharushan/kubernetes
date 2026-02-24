@@ -150,13 +150,9 @@ func (r *resourceAllocationScorer) score(
 		return 0, fwk.NewStatus(fwk.Error, "resources not found")
 	}
 
-	requested := make([]int64, len(r.resources))
-	allocatable, allocated := r.calculateNodeAllocatableRequest(ctx, nodeInfo, podRequests, draPreScoreState)
-	for i := range r.resources {
-		requested[i] = allocated[i] + podRequests[i]
-	}
+	allocatable, allocated, requested := r.calculateNodeAllocatableRequest(ctx, nodeInfo, podRequests, draPreScoreState)
 
-	score := r.Score(requested, allocated, allocatable)
+	score := r.scorer(requested, allocated, allocatable)
 
 	if loggerV := logger.V(10); loggerV.Enabled() { // Serializing these maps is costly.
 		loggerV.Info("Listed internal info for allocatable resources, requested resources and score", "pod",
@@ -168,18 +164,15 @@ func (r *resourceAllocationScorer) score(
 	return score, nil
 }
 
-func (r *resourceAllocationScorer) Score(allocatable, allocated, requested []int64) int64 {
-	return r.scorer(requested, allocated, allocatable)
-}
-
 func (r *resourceAllocationScorer) calculateNodeAllocatableRequest(
 	ctx context.Context,
 	nodeInfo fwk.NodeInfo,
 	podRequests []int64,
 	draPreScoreState *draPreScoreState,
-) ([]int64, []int64) {
+) ([]int64, []int64, []int64) {
 	allocated := make([]int64, len(r.resources))
 	allocatable := make([]int64, len(r.resources))
+	requested := make([]int64, len(r.resources))
 	for i := range r.resources {
 		resource := v1.ResourceName(r.resources[i].Name)
 		// If it's an extended resource, and the pod doesn't request it.
@@ -194,8 +187,9 @@ func (r *resourceAllocationScorer) calculateNodeAllocatableRequest(
 		}
 		allocatable[i] = nodeAllocatable
 		allocated[i] = nodeAllocated
+		requested[i] = allocated[i] + podRequests[i]
 	}
-	return allocatable, allocated
+	return allocatable, allocated, requested
 }
 
 // calculateResourceAllocatableRequest returns 2 parameters:

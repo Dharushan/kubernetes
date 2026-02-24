@@ -75,7 +75,7 @@ func (pl *PlacementBinPacking) ScorePlacement(ctx context.Context, state fwk.Pod
 	allocated := make([]int64, len(requested))
 	// Calculate resources on all nodes in this placement
 	for _, node := range podGroupAssignments.PlacementNodes {
-		nodeAllocatable, nodeAllocated := pl.calculateNodeAllocatableRequest(ctx, node, requested, nil)
+		nodeAllocatable, nodeAllocated, _ := pl.calculateNodeAllocatableRequest(ctx, node, requested, nil)
 		for i := range requested {
 			allocatable[i] += nodeAllocatable[i]
 			allocated[i] += nodeAllocated[i]
@@ -84,7 +84,7 @@ func (pl *PlacementBinPacking) ScorePlacement(ctx context.Context, state fwk.Pod
 			requested[i] += nodeAllocated[i]
 		}
 	}
-	return pl.Score(allocatable, allocated, requested), nil
+	return pl.scorer(requested, allocated, allocatable), nil
 }
 
 func (pl *PlacementBinPacking) PlacementScoreExtensions() fwk.PlacementScoreExtensions {
