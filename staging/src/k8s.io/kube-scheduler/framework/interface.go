@@ -285,6 +285,7 @@ type PluginScore struct {
 	Score int64
 }
 
+// PlacementPluginScores stores scores for a given placement
 type PlacementPluginScores struct {
 	// Placement is the placement info that can be used to identify a specific placement
 	Placement *PlacementInfo
@@ -726,6 +727,7 @@ type SignPlugin interface {
 	SignPod(ctx context.Context, pod *v1.Pod) ([]SignFragment, *Status)
 }
 
+// PlacementScore stores result of a placement score plugin to be later used for normalization
 type PlacementScore struct {
 	Placement *PlacementInfo
 	Score     int64

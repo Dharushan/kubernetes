@@ -331,26 +331,24 @@ func NewFramework(ctx context.Context, r Registry, profile *config.KubeScheduler
 		logger = *options.logger
 	}
 	f := &frameworkImpl{
-		registry:                   r,
-		snapshotSharedLister:       options.snapshotSharedLister,
-		sharedCSIManager:           options.sharedCSIManager,
-		scorePluginWeight:          make(map[string]int),
-		placementScorePluginWeight: make(map[string]int),
-		waitingPods:                options.waitingPods,
-		podsInPreBind:              options.podsInPreBind,
-		clientSet:                  options.clientSet,
-		kubeConfig:                 options.kubeConfig,
-		eventRecorder:              options.eventRecorder,
-		informerFactory:            options.informerFactory,
-		sharedDRAManager:           options.sharedDRAManager,
-		metricsRecorder:            options.metricsRecorder,
-		extenders:                  options.extenders,
-		PodNominator:               options.podNominator,
-		PodActivator:               options.podActivator,
-		apiDispatcher:              options.apiDispatcher,
-		workloadManager:            options.workloadManager,
-		parallelizer:               options.parallelizer,
-		logger:                     logger,
+		registry:             r,
+		snapshotSharedLister: options.snapshotSharedLister,
+		sharedCSIManager:     options.sharedCSIManager,
+		waitingPods:          options.waitingPods,
+		podsInPreBind:        options.podsInPreBind,
+		clientSet:            options.clientSet,
+		kubeConfig:           options.kubeConfig,
+		eventRecorder:        options.eventRecorder,
+		informerFactory:      options.informerFactory,
+		sharedDRAManager:     options.sharedDRAManager,
+		metricsRecorder:      options.metricsRecorder,
+		extenders:            options.extenders,
+		PodNominator:         options.podNominator,
+		PodActivator:         options.podActivator,
+		apiDispatcher:        options.apiDispatcher,
+		workloadManager:      options.workloadManager,
+		parallelizer:         options.parallelizer,
+		logger:               logger,
 	}
 
 	if utilfeature.DefaultFeatureGate.Enabled(features.OpportunisticBatching) {
@@ -437,9 +435,11 @@ func NewFramework(ctx context.Context, r Registry, profile *config.KubeScheduler
 		return nil, fmt.Errorf("at least one bind plugin is needed for profile with scheduler name %q", profile.SchedulerName)
 	}
 
-	if err := getScoreWeights[fwk.ScorePlugin](f, f.scorePluginWeight, append(profile.Plugins.Score.Enabled, profile.Plugins.MultiPoint.Enabled...)); err != nil {
+	podScoreWeights, err := getValidScoreWeights[fwk.ScorePlugin](f, append(profile.Plugins.Score.Enabled, profile.Plugins.MultiPoint.Enabled...))
+	if err != nil {
 		return nil, err
 	}
+	f.scorePluginWeight = podScoreWeights
 
 	// Verifying the score weights again since Plugin.Name() could return a different
 	// value from the one used in the configuration.
@@ -449,9 +449,11 @@ func NewFramework(ctx context.Context, r Registry, profile *config.KubeScheduler
 		}
 	}
 
-	if err := getScoreWeights[fwk.PlacementScorerPlugin](f, f.placementScorePluginWeight, append(profile.Plugins.PlacementScore.Enabled, profile.Plugins.MultiPoint.Enabled...)); err != nil {
+	placementScoreWeights, err := getValidScoreWeights[fwk.PlacementScorerPlugin](f, append(profile.Plugins.PlacementScore.Enabled, profile.Plugins.MultiPoint.Enabled...))
+	if err != nil {
 		return nil, fmt.Errorf("placement score plugins: %w", err)
 	}
+	f.placementScorePluginWeight = placementScoreWeights
 
 	// Verifying the placement score weights again since Plugin.Name() could return a different
 	// value from the one used in the configuration.
@@ -549,9 +551,10 @@ func (f *frameworkImpl) Close() error {
 	return errors.Join(errs...)
 }
 
-// getScoreWeights makes sure that, between MultiPoint-Score plugin weights and individual Score
+// getValidScoreWeights makes sure that, between MultiPoint-Score plugin weights and individual Score
 // plugin weights there is not an overflow of MaxTotalScore.
-func getScoreWeights[T any](f *frameworkImpl, weights map[string]int, plugins []config.Plugin) error {
+func getValidScoreWeights[T any](f *frameworkImpl, plugins []config.Plugin) (map[string]int, error) {
+	weights := make(map[string]int)
 	var totalPriority int64
 	pluginType := reflect.TypeFor[T]()
 	for _, e := range plugins {
@@ -574,11 +577,11 @@ func getScoreWeights[T any](f *frameworkImpl, weights map[string]int, plugins []
 
 		// Checks totalPriority against MaxTotalScore to avoid overflow
 		if int64(weights[e.Name])*fwk.MaxNodeScore > fwk.MaxTotalScore-totalPriority {
-			return fmt.Errorf("total score of Score plugins could overflow")
+			return nil, fmt.Errorf("total score of Score plugins could overflow")
 		}
 		totalPriority += int64(weights[e.Name]) * fwk.MaxNodeScore
 	}
-	return nil
+	return weights, nil
 }
 
 type orderedSet struct {
@@ -1395,7 +1398,7 @@ func (f *frameworkImpl) newPodScorePluginWrapper(ctx context.Context, pl fwk.Sco
 // It returns a list that stores scores from each plugin and total score for each Placement.
 // It also returns *Status, which is set to non-success if any of the plugins returns
 // a non-success status.
-func (f *frameworkImpl) RunPlacementScorePlugins(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placements []*fwk.PodGroupAssignments) (ns []fwk.PlacementPluginScores, status *fwk.Status) {
+func (f *frameworkImpl) RunPlacementScorePlugins(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placements []*fwk.PodGroupAssignments) (ps []fwk.PlacementPluginScores, status *fwk.Status) {
 	startTime := time.Now()
 	defer func() {
 		metrics.FrameworkExtensionPointDuration.WithLabelValues(metrics.PlacementScore, status.Code().String(), f.profileName).Observe(metrics.SinceInSeconds(startTime))
@@ -1406,27 +1409,27 @@ func (f *frameworkImpl) RunPlacementScorePlugins(ctx context.Context, state fwk.
 		plugins = append(plugins, f.newPlacementScorePluginWrapper(ctx, pl, state, podGroup, placements))
 	}
 
-	ns = make([]fwk.PlacementPluginScores, len(placements))
-	for i := range ns {
-		ns[i].Placement = placements[i].PlacementInfo
-		ns[i].Scores = make([]fwk.PluginScore, len(plugins))
+	ps = make([]fwk.PlacementPluginScores, len(placements))
+	for i := range ps {
+		ps[i].Placement = placements[i].PlacementInfo
+		ps[i].Scores = make([]fwk.PluginScore, len(plugins))
 	}
-	status = runGenericScorePlugins(ctx, f.Parallelizer(), len(placements), plugins, func(nodeIndex, pluginIndex int, s fwk.PlacementScore) *fwk.Status {
+	status = runGenericScorePlugins(ctx, f.Parallelizer(), len(placements), plugins, func(placementIndex, pluginIndex int, s fwk.PlacementScore) *fwk.Status {
 		pl := f.placementScorePlugins[pluginIndex]
 		if s.Score > fwk.MaxNodeScore || s.Score < fwk.MinNodeScore {
 			return fwk.AsStatus(fmt.Errorf("plugin %q returns an invalid score %v, it should in the range of [%v, %v] after normalizing", pl.Name(), s.Score, fwk.MinNodeScore, fwk.MaxNodeScore))
 		}
 		weightedScore := int64(f.placementScorePluginWeight[pl.Name()]) * s.Score
-		ns[nodeIndex].Scores[pluginIndex].Name = pl.Name()
-		ns[nodeIndex].Scores[pluginIndex].Score = weightedScore
-		ns[nodeIndex].TotalScore += weightedScore
+		ps[placementIndex].Scores[pluginIndex].Name = pl.Name()
+		ps[placementIndex].Scores[pluginIndex].Score = weightedScore
+		ps[placementIndex].TotalScore += weightedScore
 		return nil
 	}, metrics.PlacementScore)
 	if !status.IsSuccess() {
 		return nil, status
 	}
 
-	return ns, nil
+	return ps, nil
 }
 
 func (f *frameworkImpl) runPlacementScorePlugin(ctx context.Context, pl fwk.PlacementScorerPlugin, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placement *fwk.PodGroupAssignments) (int64, *fwk.Status) {
@@ -1451,13 +1454,13 @@ func (f *frameworkImpl) runPlacementScoreExtension(ctx context.Context, pl fwk.P
 
 func (f *frameworkImpl) newPlacementScorePluginWrapper(ctx context.Context, pl fwk.PlacementScorerPlugin, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placements []*fwk.PodGroupAssignments) scorePluginWrapper[fwk.PlacementScore] {
 	return scorePluginWrapper[fwk.PlacementScore]{
-		score: func(nodeIndex int) (fwk.PlacementScore, *fwk.Status) {
-			r, s := f.runPlacementScorePlugin(ctx, pl, state, podGroup, placements[nodeIndex])
+		score: func(placementIndex int) (fwk.PlacementScore, *fwk.Status) {
+			r, s := f.runPlacementScorePlugin(ctx, pl, state, podGroup, placements[placementIndex])
 			if !s.IsSuccess() {
 				return fwk.PlacementScore{}, fwk.AsStatus(fmt.Errorf("running PlacementScore plugins: %w", s.AsError())).WithPlugin(pl.Name())
 			}
 			return fwk.PlacementScore{
-				Placement: placements[nodeIndex].PlacementInfo,
+				Placement: placements[placementIndex].PlacementInfo,
 				Score:     r,
 			}, nil
 		},
