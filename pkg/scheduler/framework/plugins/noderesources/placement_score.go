@@ -44,17 +44,19 @@ func NewPlacementBinPacking(_ context.Context, plArgs runtime.Object, fh fwk.Han
 	}, nil
 }
 
+// ScorePlacement assigns a score to the placement based on the request to capacity ratio using all placement nodes as domain.
+// This is similar to Score, which uses a single node as domain.
 func (pl *PlacementBinPacking) ScorePlacement(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, podGroupAssignments *fwk.PodGroupAssignments) (int64, *fwk.Status) {
 	logger := klog.FromContext(ctx)
 	requested := []int64{}
-	// Calculate requests for the pods scheduled for this placement
+	// Calculate requests for the pod group pods scheduled for this placement
 	for _, pod := range podGroup.GetUnscheduledPods() {
 		nodeName, ok := podGroupAssignments.UnscheduledPodsToNodes[pod.UID]
 		if !ok {
 			continue
 		}
 		if _, err := pl.handle.SnapshotSharedLister().NodeInfos().Get(nodeName); err != nil {
-			logger.Error(nil, "Pod assignment does not belong to the placement", "pod", klog.KObj(pod), "node", nodeName)
+			logger.Error(nil, "pod assignment node not found in the snapshot", "pod", klog.KObj(pod), "node", nodeName)
 			continue
 		}
 		podRequests := pl.calculatePodRequestList(pod)
@@ -73,7 +75,8 @@ func (pl *PlacementBinPacking) ScorePlacement(ctx context.Context, state fwk.Pod
 		for i := range requested {
 			allocatable[i] += nodeAllocatable[i]
 			allocated[i] += nodeAllocated[i]
-			// requested includes both the already existing pods and the pods that are being scheduled for this placement
+			// requested includes both the already existing pods
+			// and the pod group pods that are being scheduled for this placement
 			requested[i] += nodeAllocated[i]
 		}
 	}

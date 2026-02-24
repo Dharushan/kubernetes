@@ -109,11 +109,37 @@ func TestPlacementBinPackingScore(t *testing.T) {
 				"foo": "node1",
 				"bar": "node2",
 			},
+			// ((1000m+2000m)/(5000m+5000m)+(0+2000)/(5000+5000))/2
 			expectedScore: 25,
 			strategy: &config.ScoringStrategy{
 				Type: config.MostAllocated,
 				Resources: []config.ResourceSpec{
 					{Name: "cpu", Weight: 1},
+					{Name: "memory", Weight: 1},
+				},
+			},
+		},
+		{
+			name: "Computes score using weights",
+			nodes: []*v1.Node{
+				st.MakeNode().Name("node1").Capacity(cpuAndMemory("5000m", "5000")).Obj(),
+				st.MakeNode().Name("node2").Capacity(cpuAndMemory("5000m", "5000")).Obj(),
+			},
+			placementNodeNames: []string{"node1", "node2"},
+			podGroup: []*v1.Pod{
+				st.MakePod().UID("foo").Req(cpuAndMemory("1000m", "0")).Obj(),
+				st.MakePod().UID("bar").Req(cpuAndMemory("2000m", "2000")).Obj(),
+			},
+			podGroupAssignments: map[types.UID]string{
+				"foo": "node1",
+				"bar": "node2",
+			},
+			// (4*(1000m+2000m)/(5000m+5000m)+(0+2000)/(5000+5000))/5
+			expectedScore: 28,
+			strategy: &config.ScoringStrategy{
+				Type: config.MostAllocated,
+				Resources: []config.ResourceSpec{
+					{Name: "cpu", Weight: 4},
 					{Name: "memory", Weight: 1},
 				},
 			},
@@ -161,6 +187,7 @@ func TestPlacementBinPackingScore(t *testing.T) {
 			preExistingPods: []*v1.Pod{
 				st.MakePod().Node("node1").UID("baz").Req(cpuAndMemory("1000m", "0")).Obj(),
 			},
+			// ((1000m+2000m+1000m)/(5000m+5000m)+(0+2000+0)/(5000+5000))/2
 			expectedScore: 30,
 			strategy: &config.ScoringStrategy{
 				Type: config.MostAllocated,
@@ -188,6 +215,7 @@ func TestPlacementBinPackingScore(t *testing.T) {
 			preExistingPods: []*v1.Pod{
 				st.MakePod().Node("node1").UID("baz").Req(cpuAndMemoryAndGpu("1000m", "0", "0")).Obj(),
 			},
+			// ((1000m+1000m+1000m)/(5000m+5000m)+(0+2000+0)/(5000+5000)+(0+1+0)/(5+5))/3
 			expectedScore: 20,
 			strategy: &config.ScoringStrategy{
 				Type: config.MostAllocated,
@@ -216,6 +244,7 @@ func TestPlacementBinPackingScore(t *testing.T) {
 			preExistingPods: []*v1.Pod{
 				st.MakePod().Node("node1").UID("baz").Req(cpuAndMemoryAndGpu("1000m", "0", "1")).Obj(),
 			},
+			// ((1000m+1000m+1000m)/(5000m+5000m)+(0+2000+0)/(5000+5000))/2
 			expectedScore: 25,
 			strategy: &config.ScoringStrategy{
 				Type: config.MostAllocated,
@@ -255,6 +284,150 @@ func TestPlacementBinPackingScore(t *testing.T) {
 					PlacementNodes: placementNodes,
 				},
 				UnscheduledPodsToNodes: tc.podGroupAssignments,
+			})
+
+			if !status.IsSuccess() {
+				t.Fatal(status.AsError())
+			}
+			if score != tc.expectedScore {
+				t.Fatalf("Unexpected score, want %v got %v", tc.expectedScore, score)
+			}
+		})
+	}
+}
+
+func TestPlacementBinPackingScore_Strategies(t *testing.T) {
+	nodes := []*v1.Node{
+		st.MakeNode().Name("node1").Capacity(cpuAndMemory("100m", "100")).Obj(),
+		st.MakeNode().Name("node2").Capacity(cpuAndMemory("200m", "200")).Obj(),
+		st.MakeNode().Name("node3").Capacity(cpuAndMemory("300m", "300")).Obj(),
+	}
+	podGroup := []*v1.Pod{
+		st.MakePod().UID("foo").Req(cpuAndMemory("100m", "0")).Obj(),
+		st.MakePod().UID("bar").Req(cpuAndMemory("200m", "60")).Obj(),
+	}
+	podGroupAssignments := map[types.UID]string{
+		"foo": "node1",
+		"bar": "node2",
+	}
+
+	// Allocations:
+	// CPU: 300m/600m (50% allocated)
+	// Memory: 60/600 (10% allocated)
+
+	testCases := []struct {
+		name          string
+		strategy      *config.ScoringStrategy
+		expectedScore int64
+	}{
+		{
+			name: "LeastAllocated",
+			strategy: &config.ScoringStrategy{
+				Type: config.LeastAllocated,
+				Resources: []config.ResourceSpec{
+					{Name: "cpu", Weight: 1},
+					{Name: "memory", Weight: 1},
+				},
+			},
+			// (50 + 90) / 2
+			expectedScore: 70,
+		},
+		{
+			name: "MostAllocated",
+			strategy: &config.ScoringStrategy{
+				Type: config.MostAllocated,
+				Resources: []config.ResourceSpec{
+					{Name: "cpu", Weight: 1},
+					{Name: "memory", Weight: 1},
+				},
+			},
+			// (50 + 10) / 2
+			expectedScore: 30,
+		},
+		{
+			name: "RequestedToCapacityRatio with shape equivalent to LeastAllocated",
+			strategy: &config.ScoringStrategy{
+				Type: config.RequestedToCapacityRatio,
+				Resources: []config.ResourceSpec{
+					{Name: "cpu", Weight: 1},
+					{Name: "memory", Weight: 1},
+				},
+				RequestedToCapacityRatio: &config.RequestedToCapacityRatioParam{
+					Shape: []config.UtilizationShapePoint{
+						{Utilization: 0, Score: 10},
+						{Utilization: 100, Score: 0},
+					},
+				},
+			},
+			// (50 + 90) / 2
+			expectedScore: 70,
+		},
+		{
+			name: "RequestedToCapacityRatio with shape equivalent to MostAllocated",
+			strategy: &config.ScoringStrategy{
+				Type: config.RequestedToCapacityRatio,
+				Resources: []config.ResourceSpec{
+					{Name: "cpu", Weight: 1},
+					{Name: "memory", Weight: 1},
+				},
+				RequestedToCapacityRatio: &config.RequestedToCapacityRatioParam{
+					Shape: []config.UtilizationShapePoint{
+						{Utilization: 0, Score: 0},
+						{Utilization: 100, Score: 10},
+					},
+				},
+			},
+			// (50 + 10) / 2
+			expectedScore: 30,
+		},
+		{
+			name: "RequestedToCapacityRatio with custom shape",
+			strategy: &config.ScoringStrategy{
+				Type: config.RequestedToCapacityRatio,
+				Resources: []config.ResourceSpec{
+					{Name: "cpu", Weight: 1},
+					{Name: "memory", Weight: 1},
+				},
+				RequestedToCapacityRatio: &config.RequestedToCapacityRatioParam{
+					Shape: []config.UtilizationShapePoint{
+						{Utilization: 0, Score: 0},
+						{Utilization: 50, Score: 10},
+						{Utilization: 100, Score: 0},
+					},
+				},
+			},
+			// (100 + 20) / 2
+			expectedScore: 60,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			tCtx := ktesting.Init(t)
+			snapshot := cache.NewSnapshot(nil, nodes)
+			fh, _ := runtime.NewFramework(tCtx, nil, nil, runtime.WithSnapshotSharedLister(snapshot))
+			plugin, err := NewPlacementBinPacking(tCtx, &config.PlacementBinPackingArgs{ScoringStrategy: tc.strategy},
+				fh, feature.Features{EnableTopologyAwareWorkloadScheduling: true})
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			placementNodes := make([]fwk.NodeInfo, 0, len(nodes))
+			for _, node := range nodes {
+				nodeInfo, err := snapshot.NodeInfos().Get(node.Name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				placementNodes = append(placementNodes, nodeInfo)
+			}
+
+			score, status := plugin.ScorePlacement(tCtx, framework.NewCycleState(), &framework.PodGroupInfo{
+				UnscheduledPods: podGroup,
+			}, &fwk.PodGroupAssignments{
+				PlacementInfo: &fwk.PlacementInfo{
+					PlacementNodes: placementNodes,
+				},
+				UnscheduledPodsToNodes: podGroupAssignments,
 			})
 
 			if !status.IsSuccess() {
