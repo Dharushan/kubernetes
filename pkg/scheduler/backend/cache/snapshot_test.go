@@ -612,7 +612,7 @@ func TestSnapshot_Placement(t *testing.T) {
 				}
 				_, err = snapshot.GetNodeInPlacement("n1")
 				if err != nil {
-					t.Errorf("expected GetNodesInPlacement to find node but instead got unexpected error %v", err)
+					t.Errorf("expected GetNodeInPlacement to find node but instead got unexpected error %v", err)
 				}
 			},
 		},
@@ -638,11 +638,11 @@ func TestSnapshot_Placement(t *testing.T) {
 				}
 				_, err = snapshot.GetNodeInPlacement("n1")
 				if err == nil {
-					t.Errorf("expected GetNodesInPlacement not to find node but instead got nil error")
+					t.Errorf("expected GetNodeInPlacement not to find node but instead got nil error")
 				}
 				_, err = snapshot.GetNodeInPlacement("n3")
 				if err != nil {
-					t.Errorf("expected GetNodesInPlacement to find node but instead got unexpected error %v", err)
+					t.Errorf("expected GetNodeInPlacement to find node but instead got unexpected error %v", err)
 				}
 			},
 		},
@@ -691,7 +691,7 @@ func TestSnapshot_Placement(t *testing.T) {
 				}
 				_, err = snapshot.GetNodeInPlacement("n1")
 				if err != nil {
-					t.Errorf("expected GetNodesInPlacement to find node but instead got unexpected error %v", err)
+					t.Errorf("expected GetNodeInPlacement to find node but instead got unexpected error %v", err)
 				}
 			},
 		},
@@ -718,11 +718,11 @@ func TestSnapshot_Placement(t *testing.T) {
 				}
 				_, err = snapshot.GetNodeInPlacement("n1")
 				if err != nil {
-					t.Errorf("expected GetNodesInPlacement to find node but instead got unexpected error %v", err)
+					t.Errorf("expected GetNodeInPlacement to find node but instead got unexpected error %v", err)
 				}
 				_, err = snapshot.GetNodeInPlacement("n4")
 				if err == nil {
-					t.Errorf("expected GetNodesInPlacement not to find node but instead got nil error")
+					t.Errorf("expected GetNodeInPlacement not to find node but instead got nil error")
 				}
 			},
 		},
@@ -750,7 +750,7 @@ func TestSnapshot_Placement(t *testing.T) {
 				}
 				_, err = snapshot.GetNodeInPlacement("n1")
 				if err != nil {
-					t.Errorf("expected GetNodesInPlacement to find node but instead got unexpected error %v", err)
+					t.Errorf("expected GetNodeInPlacement to find node but instead got unexpected error %v", err)
 				}
 			},
 		},
@@ -781,10 +781,10 @@ func TestSnapshot_Placement(t *testing.T) {
 				}
 				node, err := snapshot.GetNodeInPlacement("n2")
 				if err != nil {
-					t.Fatalf("expected GetNodesInPlacement to find node but instead got unexpected error %v", err)
+					t.Fatalf("expected GetNodeInPlacement to find node but instead got unexpected error %v", err)
 				}
 				if nodes[0] != node {
-					t.Errorf("node from ListNodesInPlacement is not the same instance as from GetNodesInPlacement")
+					t.Errorf("node from ListNodesInPlacement is not the same instance as from GetNodeInPlacement")
 				}
 				pods := node.GetPods()
 				if len(pods) != 1 {
