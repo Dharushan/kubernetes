@@ -4259,9 +4259,12 @@ func TestRunPlacementScorePlugins(t *testing.T) {
 			pluginSet := config.PluginSet{}
 			for _, p := range tt.plugins {
 				pluginSet.Enabled = append(pluginSet.Enabled, config.Plugin{Name: p.name, Weight: p.weight})
-				r.Register(p.name, func(ctx context.Context, _ runtime.Object, fh fwk.Handle) (fwk.Plugin, error) {
+				err := r.Register(p.name, func(ctx context.Context, _ runtime.Object, fh fwk.Handle) (fwk.Plugin, error) {
 					return &p, nil
 				})
+				if err != nil {
+					t.Fatalf("Unexpected error during call to Register, got %v", err)
+				}
 			}
 			profile := config.KubeSchedulerProfile{Plugins: &config.Plugins{PlacementScore: pluginSet}}
 			fw, err := newFrameworkWithQueueSortAndBind(ctx, r, profile, WithSnapshotSharedLister(cache.NewEmptySnapshot()))

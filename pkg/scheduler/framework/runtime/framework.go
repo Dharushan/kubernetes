@@ -553,8 +553,7 @@ func (f *frameworkImpl) Close() error {
 // plugin weights there is not an overflow of MaxTotalScore.
 func getScoreWeights[T any](f *frameworkImpl, weights map[string]int, plugins []config.Plugin) error {
 	var totalPriority int64
-	var plugin [0]T
-	pluginType := reflect.TypeOf(plugin).Elem()
+	pluginType := reflect.TypeFor[T]()
 	for _, e := range plugins {
 		pg := f.pluginsMap[e.Name]
 		if !reflect.TypeOf(pg).Implements(pluginType) {
@@ -1490,7 +1489,7 @@ func runGenericScorePlugins[T any](ctx context.Context, p fwk.Parallelizer, numC
 	}
 
 	pluginCandidateScores := make([][]T, len(plugins))
-	for i := 0; i < len(plugins); i++ {
+	for i := range len(plugins) {
 		pluginCandidateScores[i] = make([]T, numCandidates)
 	}
 
