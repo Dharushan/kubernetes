@@ -26,6 +26,7 @@ func (pl *PlacementBinPacking) Name() string {
 	return PlacementBinPackingName
 }
 
+// NewPlacementBinPacking initializes a new placement score plugin and returns it.
 func NewPlacementBinPacking(_ context.Context, plArgs runtime.Object, fh fwk.Handle, fts feature.Features) (*PlacementBinPacking, error) {
 	args, ok := plArgs.(*config.PlacementBinPackingArgs)
 	if !ok {
