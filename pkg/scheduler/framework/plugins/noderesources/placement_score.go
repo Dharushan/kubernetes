@@ -45,7 +45,10 @@ func NewPlacementBinPacking(_ context.Context, plArgs runtime.Object, fh fwk.Han
 }
 
 // ScorePlacement assigns a score to the placement based on the request to capacity ratio using all placement nodes as domain.
-// This is similar to Score, which uses a single node as domain.
+//
+// This reflects the Score plugin implementation.
+// Score would accept a single pod and a single node, then score the capacity ratio on that node including that pod resource requests.
+// ScorePlacement scores capacity ratio on all nodes in the placement including all assigned pod group pods' resource requests.
 func (pl *PlacementBinPacking) ScorePlacement(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, podGroupAssignments *fwk.PodGroupAssignments) (int64, *fwk.Status) {
 	logger := klog.FromContext(ctx)
 	requested := []int64{}
