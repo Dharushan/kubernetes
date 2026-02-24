@@ -186,6 +186,7 @@ func (s *Snapshot) StorageInfos() fwk.StorageInfoLister {
 
 // NumNodesInPlacement returns the number of nodes in the snapshot for the current placement.
 // If no placement is set, it returns the number of nodes in the snapshot.
+// This function is not thread safe so it should be executed when no other routines can write to the snapshot.
 func (s *Snapshot) NumNodesInPlacement() int {
 	if s.placementNodes != nil {
 		return len(s.placementNodes.nodeInfoList)
@@ -295,7 +296,7 @@ func (s *Snapshot) forgetAllAssumedPods(logger klog.Logger) {
 // The placement should be unset with ForgetPlacement once it's no longer needed.
 // Using this function with a placement already assumed will replace the previous placement.
 // This function should only be used by the scheduler to limit the node candidates for scheduling.
-// This function is not thread safe.
+// This function is not thread safe, so it should be executed when no other routines can write/read from the snapshot.
 func (s *Snapshot) AssumePlacement(placement *fwk.PlacementInfo) error {
 	if placement.NodeSelector == nil {
 		// nil selector means all nodes in the cluster
@@ -323,7 +324,7 @@ func (s *Snapshot) AssumePlacement(placement *fwk.PlacementInfo) error {
 
 // ForgetPlacement clears placement.
 // This function should only be used by the scheduler once the pods have been considered for that placement.
-// This function is not thread safe.
+// This function is not thread safe, so it should be executed when no other routines can write/read from the snapshot.
 func (s *Snapshot) ForgetPlacement() {
 	s.placementNodes = nil
 }
@@ -333,6 +334,7 @@ func (s *Snapshot) ForgetPlacement() {
 // Placement is typically set in the pod group scheduling cycle.
 // This function should only be used by the scheduler to limit the node candidates for scheduling.
 // Plugins normally do not need this information.
+// This function is not thread safe so it should be executed when no other routines can write to the snapshot.
 func (s *Snapshot) GetNodeInPlacement(nodeName string) (fwk.NodeInfo, error) {
 	if s.placementNodes == nil || s.placementNodes.nodeInfoSet.Has(nodeName) {
 		return s.Get(nodeName)
@@ -345,6 +347,7 @@ func (s *Snapshot) GetNodeInPlacement(nodeName string) (fwk.NodeInfo, error) {
 // Placement is typically set in the pod group scheduling cycle.
 // This function should only be used by the scheduler to limit the node candidates for scheduling.
 // Plugins normally do not need this information.
+// This function is not thread safe so it should be executed when no other routines can write to the snapshot.
 func (s *Snapshot) ListNodesInPlacement() ([]fwk.NodeInfo, error) {
 	if s.placementNodes == nil {
 		return s.List()
