@@ -47,6 +47,7 @@ import (
 	apidispatcher "k8s.io/kubernetes/pkg/scheduler/backend/api_dispatcher"
 	internalcache "k8s.io/kubernetes/pkg/scheduler/backend/cache"
 	internalqueue "k8s.io/kubernetes/pkg/scheduler/backend/queue"
+	"k8s.io/kubernetes/pkg/scheduler/framework"
 	apicalls "k8s.io/kubernetes/pkg/scheduler/framework/api_calls"
 	"k8s.io/kubernetes/pkg/scheduler/framework/plugins/defaultbinder"
 	"k8s.io/kubernetes/pkg/scheduler/framework/plugins/queuesort"
@@ -54,6 +55,7 @@ import (
 	"k8s.io/kubernetes/pkg/scheduler/metrics"
 	st "k8s.io/kubernetes/pkg/scheduler/testing"
 	tf "k8s.io/kubernetes/pkg/scheduler/testing/framework"
+	"k8s.io/kubernetes/pkg/scheduler/util"
 )
 
 // fakePodLister helps test IsPodRunningPreemption logic without worrying about cache synchronization issues.
@@ -206,6 +208,123 @@ func TestIsPodRunningPreemption(t *testing.T) {
 	}
 }
 
+func TestIsPodGroupRunningPreemption(t *testing.T) {
+	var (
+		victim1 = st.MakePod().Name("victim1").UID("victim1").
+			Node("node").SchedulerName("sch").Priority(midPriority).
+			Containers([]v1.Container{st.MakeContainer().Name("container1").Obj()}).
+			Obj()
+
+		victimWithDeletionTimestamp = st.MakePod().Name("victim-deleted").UID("victim-deleted").
+			Node("node").SchedulerName("sch").Priority(midPriority).
+			Terminating().
+			Containers([]v1.Container{st.MakeContainer().Name("container1").Obj()}).
+			Obj()
+	)
+
+	pgKey := util.NewPodGroupKey("ns", &v1.WorkloadReference{Name: "pg1", PodGroup: "pg1"})
+	tests := []struct {
+		name            string
+		pgKey           util.PodGroupKey
+		preemptingSet   sets.Set[util.PodGroupKey]
+		lastVictimSet   map[util.PodGroupKey]pendingVictim
+		podsInPodLister map[string]*v1.Pod
+		expectedResult  bool
+	}{
+		{
+			name:           "preemptor not in preemptingSet",
+			pgKey:          pgKey,
+			preemptingSet:  sets.New[util.PodGroupKey](),
+			lastVictimSet:  map[util.PodGroupKey]pendingVictim{},
+			expectedResult: false,
+		},
+		{
+			name:          "preemptor not in preemptingSet, lastVictimSet not empty",
+			pgKey:         pgKey,
+			preemptingSet: sets.New[util.PodGroupKey](),
+			lastVictimSet: map[util.PodGroupKey]pendingVictim{
+				pgKey: {
+					namespace: "ns",
+					name:      "victim1",
+				},
+			},
+			expectedResult: false,
+		},
+		{
+			name:          "preemptor in preemptingSet, no lastVictim for preemptor",
+			pgKey:         pgKey,
+			preemptingSet: sets.New(pgKey),
+			lastVictimSet: map[util.PodGroupKey]pendingVictim{
+				util.NewPodGroupKey("ns", &v1.WorkloadReference{Name: "other", PodGroup: "other"}): {
+					namespace: "ns",
+					name:      "victim1",
+				},
+			},
+			expectedResult: true,
+		},
+		{
+			name:          "preemptor in preemptingSet, victim in lastVictimSet, not in PodLister",
+			pgKey:         pgKey,
+			preemptingSet: sets.New(pgKey),
+			lastVictimSet: map[util.PodGroupKey]pendingVictim{
+				pgKey: {
+					namespace: "ns",
+					name:      "victim1",
+				},
+			},
+			podsInPodLister: map[string]*v1.Pod{},
+			expectedResult:  false,
+		},
+		{
+			name:          "preemptor in preemptingSet, victim in lastVictimSet and in PodLister",
+			pgKey:         pgKey,
+			preemptingSet: sets.New(pgKey),
+			lastVictimSet: map[util.PodGroupKey]pendingVictim{
+				pgKey: {
+					namespace: "ns",
+					name:      "victim1",
+				},
+			},
+			podsInPodLister: map[string]*v1.Pod{
+				"victim1": victim1,
+			},
+			expectedResult: true,
+		},
+		{
+			name:          "preemptor in preemptingSet, victim in lastVictimSet and in PodLister with deletion timestamp",
+			pgKey:         pgKey,
+			preemptingSet: sets.New(pgKey),
+			lastVictimSet: map[util.PodGroupKey]pendingVictim{
+				pgKey: {
+					namespace: "ns",
+					name:      "victim-deleted",
+				},
+			},
+			podsInPodLister: map[string]*v1.Pod{
+				"victim-deleted": victimWithDeletionTimestamp,
+			},
+			expectedResult: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%v", tt.name), func(t *testing.T) {
+			fakeLister := &fakePodLister{
+				pods: tt.podsInPodLister,
+			}
+			a := &Executor{
+				podLister:                            fakeLister,
+				podGroupPreempting:                   tt.preemptingSet,
+				podGroupLastVictimsPendingPreemption: tt.lastVictimSet,
+			}
+
+			if result := a.IsPodGroupRunningPreemption(tt.pgKey); tt.expectedResult != result {
+				t.Errorf("Expected IsPodGroupRunningPreemption to return %v but got %v", tt.expectedResult, result)
+			}
+		})
+	}
+}
+
 type fakePodActivator struct {
 	activatedPods map[string]*v1.Pod
 	mu            *sync.RWMutex
@@ -282,7 +401,7 @@ func TestPrepareCandidate(t *testing.T) {
 				Containers([]v1.Container{st.MakeContainer().Name("container1").Obj()}).
 				Obj()
 
-		singlePreemptor = NewPodPreemptor(podPreemptor1)
+		singlePreemptor = NewPodPreemptor(podPreemptor1, framework.NewCycleState())
 
 		errDeletePodFailed   = errors.New("delete pod failed")
 		errPatchStatusFailed = errors.New("patch pod status failed")
@@ -305,7 +424,7 @@ func TestPrepareCandidate(t *testing.T) {
 	tests := []struct {
 		name      string
 		nodeNames []string
-		candidate *candidate
+		candidate Candidate
 		preemptor Preemptor
 		testPods  []*v1.Pod
 		// expectedDeletedPod is the pod name that is expected to be deleted.
@@ -599,6 +718,7 @@ func TestPrepareCandidate(t *testing.T) {
 						frameworkruntime.WithLogger(logger),
 						frameworkruntime.WithInformerFactory(informerFactory),
 						frameworkruntime.WithWaitingPods(frameworkruntime.NewWaitingPodsMap()),
+						frameworkruntime.WithPodsInPreBind(frameworkruntime.NewPodsInPreBindMap()),
 						frameworkruntime.WithSnapshotSharedLister(internalcache.NewSnapshot(tt.testPods, nodes)),
 						frameworkruntime.WithPodNominator(nominator),
 						frameworkruntime.WithEventRecorder(eventBroadcaster.NewRecorder(scheme.Scheme, "test-scheduler")),
@@ -737,7 +857,7 @@ func TestPrepareCandidateAsyncSetsPreemptingSets(t *testing.T) {
 				SchedulerName(defaultSchedulerName).Priority(highPriority).
 				Containers([]v1.Container{st.MakeContainer().Name("container1").Obj()}).
 				Obj()
-		singlePreemptor   = NewPodPreemptor(podPreemptor)
+		singlePreemptor   = NewPodPreemptor(podPreemptor, framework.NewCycleState())
 		workloadPreemptor = newPodGroupPreemptor(highPriority,
 			[]*v1.Pod{
 				st.MakePod().Name("preemptor1").UID("preemptor1").
@@ -761,18 +881,22 @@ func TestPrepareCandidateAsyncSetsPreemptingSets(t *testing.T) {
 	)
 
 	tests := []struct {
-		name       string
-		candidate  *candidate
-		lastVictim *v1.Pod
-		preemptor  Preemptor
+		name                          string
+		candidate                     Candidate
+		lastVictim                    *v1.Pod
+		preemptor                     Preemptor
+		expectedPreemptingMap         sets.Set[types.UID]
+		expectedPodGroupPreemptingMap sets.Set[util.PodGroupKey]
 	}{
 		{
 			name: "no victims",
 			candidate: &candidate{
 				victims: &extenderv1.Victims{},
 			},
-			lastVictim: nil,
-			preemptor:  singlePreemptor,
+			lastVictim:                    nil,
+			preemptor:                     singlePreemptor,
+			expectedPreemptingMap:         sets.New[types.UID]("preemptor"),
+			expectedPodGroupPreemptingMap: sets.New[util.PodGroupKey](),
 		},
 		{
 			name: "one victim",
@@ -784,8 +908,10 @@ func TestPrepareCandidateAsyncSetsPreemptingSets(t *testing.T) {
 					},
 				},
 			},
-			lastVictim: victim1,
-			preemptor:  singlePreemptor,
+			lastVictim:                    victim1,
+			preemptor:                     singlePreemptor,
+			expectedPreemptingMap:         sets.New[types.UID]("preemptor"),
+			expectedPodGroupPreemptingMap: sets.New[util.PodGroupKey](),
 		},
 		{
 			name: "two victims",
@@ -798,8 +924,10 @@ func TestPrepareCandidateAsyncSetsPreemptingSets(t *testing.T) {
 					},
 				},
 			},
-			lastVictim: victim2,
-			preemptor:  singlePreemptor,
+			lastVictim:                    victim2,
+			preemptor:                     singlePreemptor,
+			expectedPreemptingMap:         sets.New[types.UID]("preemptor"),
+			expectedPodGroupPreemptingMap: sets.New[util.PodGroupKey](),
 		},
 		{
 			name: "workload preemptor with two victims",
@@ -812,8 +940,10 @@ func TestPrepareCandidateAsyncSetsPreemptingSets(t *testing.T) {
 					},
 				},
 			},
-			lastVictim: victim2,
-			preemptor:  workloadPreemptor,
+			lastVictim:                    victim2,
+			preemptor:                     workloadPreemptor,
+			expectedPreemptingMap:         sets.New[types.UID](),
+			expectedPodGroupPreemptingMap: sets.New(util.NewPodGroupKey("ns", w)),
 		},
 	}
 
@@ -858,6 +988,7 @@ func TestPrepareCandidateAsyncSetsPreemptingSets(t *testing.T) {
 					frameworkruntime.WithLogger(logger),
 					frameworkruntime.WithInformerFactory(informerFactory),
 					frameworkruntime.WithWaitingPods(frameworkruntime.NewWaitingPodsMap()),
+					frameworkruntime.WithPodsInPreBind(frameworkruntime.NewPodsInPreBindMap()),
 					frameworkruntime.WithSnapshotSharedLister(internalcache.NewSnapshot(testPods, nodes)),
 					frameworkruntime.WithEventRecorder(eventBroadcaster.NewRecorder(scheme.Scheme, "test-scheduler")),
 					frameworkruntime.WithPodNominator(internalqueue.NewSchedulingQueue(nil, informerFactory)),
@@ -880,8 +1011,8 @@ func TestPrepareCandidateAsyncSetsPreemptingSets(t *testing.T) {
 					preemptPodCallsCounter++
 					representative := preemptor.GetRepresentativePod()
 
-					if !executor.preempting.Has(representative.UID) {
-						t.Errorf("Expected preempting set to be contain %v before preempting victim %v but got set: %v", representative.UID, victim.Name, executor.preempting)
+					if !executor.preempting.Has(representative.UID) && !executor.podGroupPreempting.Has(util.NewPodGroupKey(preemptor.GetNamespace(), representative.Spec.WorkloadRef)) {
+						t.Errorf("Expected preempting set or podGroupPreempting set to be contain %v before preempting victim %v but got sets: %v, %v", representative.UID, victim.Name, executor.preempting, executor.podGroupPreempting)
 					}
 
 					victimCount := len(tt.candidate.Victims().Pods)
@@ -889,17 +1020,33 @@ func TestPrepareCandidateAsyncSetsPreemptingSets(t *testing.T) {
 						if victimCount != preemptPodCallsCounter {
 							t.Errorf("Expected PreemptPod for last victim %v to be called last (call no. %v), but it was called as no. %v", victim.Name, victimCount, preemptPodCallsCounter)
 						}
-						if v, ok := executor.lastVictimsPendingPreemption[representative.UID]; !ok || tt.lastVictim.Name != v.name {
-							t.Errorf("Expected lastVictimsPendingPreemption map to contain victim %v for preemptor UID %v when preempting the last victim, but got map: %v",
-								tt.lastVictim.Name, representative.UID, executor.lastVictimsPendingPreemption)
+						if preemptor.IsPodGroup() {
+							pgKey := util.NewPodGroupKey(preemptor.GetNamespace(), representative.Spec.WorkloadRef)
+							if v, ok := executor.podGroupLastVictimsPendingPreemption[pgKey]; !ok || tt.lastVictim.Name != v.name {
+								t.Errorf("Expected podGroupLastVictimsPendingPreemption map to contain victim %v for preemptor %v when preempting the last victim, but got map: %v",
+									tt.lastVictim.Name, pgKey, executor.podGroupLastVictimsPendingPreemption)
+							}
+						} else {
+							if v, ok := executor.lastVictimsPendingPreemption[representative.UID]; !ok || tt.lastVictim.Name != v.name {
+								t.Errorf("Expected lastVictimsPendingPreemption map to contain victim %v for preemptor UID %v when preempting the last victim, but got map: %v",
+									tt.lastVictim.Name, representative.UID, executor.lastVictimsPendingPreemption)
+							}
 						}
 					} else {
 						if preemptPodCallsCounter >= victimCount {
 							t.Errorf("Expected PreemptPod for victim %v to be called earlier, but it was called as last - no. %v", victim.Name, preemptPodCallsCounter)
 						}
-						if _, ok := executor.lastVictimsPendingPreemption[representative.UID]; ok {
-							t.Errorf("Expected lastVictimsPendingPreemption map to not contain values for preemptor UID %v when not preempting the last victim, but got map: %v",
-								representative.UID, executor.lastVictimsPendingPreemption)
+						if preemptor.IsPodGroup() {
+							pgKey := util.NewPodGroupKey(preemptor.GetNamespace(), representative.Spec.WorkloadRef)
+							if _, ok := executor.podGroupLastVictimsPendingPreemption[pgKey]; ok {
+								t.Errorf("Expected podGroupLastVictimsPendingPreemption map to not contain values for preemptor %v when not preempting the last victim, but got map: %v",
+									pgKey, executor.podGroupLastVictimsPendingPreemption)
+							}
+						} else {
+							if _, ok := executor.lastVictimsPendingPreemption[representative.UID]; ok {
+								t.Errorf("Expected lastVictimsPendingPreemption map to not contain values for preemptor UID %v when not preempting the last victim, but got map: %v",
+									representative.UID, executor.lastVictimsPendingPreemption)
+							}
 						}
 					}
 					executor.mu.RUnlock()
@@ -911,8 +1058,14 @@ func TestPrepareCandidateAsyncSetsPreemptingSets(t *testing.T) {
 				if len(executor.preempting) > 0 {
 					t.Errorf("Expected preempting set to be empty before prepareCandidateAsync but got %v", executor.preempting)
 				}
+				if len(executor.podGroupPreempting) > 0 {
+					t.Errorf("Expected podGroupPreempting set to be empty before prepareCandidateAsync but got %v", executor.podGroupPreempting)
+				}
 				if len(executor.lastVictimsPendingPreemption) > 0 {
 					t.Errorf("Expected lastVictimsPendingPreemption map to be empty before prepareCandidateAsync but got %v", executor.lastVictimsPendingPreemption)
+				}
+				if len(executor.podGroupLastVictimsPendingPreemption) > 0 {
+					t.Errorf("Expected podGroupLastVictimsPendingPreemption map to be empty before prepareCandidateAsync but got %v", executor.podGroupLastVictimsPendingPreemption)
 				}
 				executor.mu.RUnlock()
 
@@ -924,6 +1077,10 @@ func TestPrepareCandidateAsyncSetsPreemptingSets(t *testing.T) {
 					// Check if the preemptor is removed from the ev.preempting set.
 					executor.mu.RLock()
 					defer executor.mu.RUnlock()
+					if tt.preemptor.IsPodGroup() {
+						pgKey := util.NewPodGroupKey(tt.preemptor.GetNamespace(), tt.preemptor.GetRepresentativePod().Spec.WorkloadRef)
+						return !executor.podGroupPreempting.Has(pgKey), nil
+					}
 					return !executor.preempting.Has(tt.preemptor.GetRepresentativePod().UID), nil
 				})
 				if err != nil {
@@ -931,9 +1088,17 @@ func TestPrepareCandidateAsyncSetsPreemptingSets(t *testing.T) {
 				}
 
 				executor.mu.RLock()
-				if _, ok := executor.lastVictimsPendingPreemption[singlePreemptor.GetRepresentativePod().UID]; ok {
-					t.Errorf("Expected lastVictimsPendingPreemption map to not contain values for %v after completing preemption, but got map: %v",
-						singlePreemptor.GetRepresentativePod().UID, executor.lastVictimsPendingPreemption)
+				if tt.preemptor.IsPodGroup() {
+					pgKey := util.NewPodGroupKey(tt.preemptor.GetNamespace(), tt.preemptor.GetRepresentativePod().Spec.WorkloadRef)
+					if _, ok := executor.podGroupLastVictimsPendingPreemption[pgKey]; ok {
+						t.Errorf("Expected podGroupLastVictimsPendingPreemption map to not contain values for %v after completing preemption, but got map: %v",
+							pgKey, executor.podGroupLastVictimsPendingPreemption)
+					}
+				} else {
+					if _, ok := executor.lastVictimsPendingPreemption[tt.preemptor.GetRepresentativePod().UID]; ok {
+						t.Errorf("Expected lastVictimsPendingPreemption map to not contain values for %v after completing preemption, but got map: %v",
+							tt.preemptor.GetRepresentativePod().UID, executor.lastVictimsPendingPreemption)
+					}
 				}
 				if victimCount := len(tt.candidate.Victims().Pods); victimCount != preemptPodCallsCounter {
 					t.Errorf("Expected PreemptPod to be called %v times during prepareCandidateAsync but got %v", victimCount, preemptPodCallsCounter)
@@ -1078,7 +1243,7 @@ func TestAsyncPreemptionFailure(t *testing.T) {
 			if tt.customPreemptor != nil {
 				currentPreemptor = tt.customPreemptor
 			} else {
-				currentPreemptor = NewPodPreemptor(defaultPreemptorPod)
+				currentPreemptor = NewPodPreemptor(defaultPreemptorPod, framework.NewCycleState())
 			}
 
 			candidate := &candidate{
@@ -1140,6 +1305,7 @@ func TestAsyncPreemptionFailure(t *testing.T) {
 				frameworkruntime.WithEventRecorder(eventBroadcaster.NewRecorder(scheme.Scheme, "test-scheduler")),
 				frameworkruntime.WithPodActivator(fakeActivator),
 				frameworkruntime.WithWaitingPods(frameworkruntime.NewWaitingPodsMap()),
+				frameworkruntime.WithPodsInPreBind(frameworkruntime.NewPodsInPreBindMap()),
 				frameworkruntime.WithSnapshotSharedLister(internalcache.NewSnapshot(snapshotPods, []*v1.Node{st.MakeNode().Name(node1Name).Obj()})),
 			)
 			if err != nil {

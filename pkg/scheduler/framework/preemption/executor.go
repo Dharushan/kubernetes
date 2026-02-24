@@ -55,10 +55,15 @@ type Executor struct {
 	// preempting is a set that records the pods that are currently triggering preemption asynchronously,
 	// which is used to prevent the pods from entering the scheduling cycle meanwhile.
 	preempting sets.Set[types.UID]
+	// podGroupPreempting is a set that records the PodGroupKeys that are currently triggering preemption asynchronously,
+	// which is used to prevent the pods belonging to the PodGroup from entering the scheduling cycle meanwhile.
+	podGroupPreempting sets.Set[util.PodGroupKey]
 	// lastVictimsPendingPreemption is a map that records the victim pods that are currently being preempted for a given preemptor pod,
 	// with a condition that the preemptor is waiting for one last victim to be preempted. This is used together with `preempting`
 	// to prevent the pods from entering the scheduling cycle while waiting for preemption to complete.
 	lastVictimsPendingPreemption map[types.UID]pendingVictim
+	// podGroupLastVictimsPendingPreemption is a map that records the victim pods that are currently being preempted for a given preemptor PodGroup.
+	podGroupLastVictimsPendingPreemption map[util.PodGroupKey]pendingVictim
 
 	// PreemptPod is a function that actually makes API calls to preempt a specific Pod.
 	// This is exposed to be replaced during tests.
@@ -68,10 +73,12 @@ type Executor struct {
 // newExecutor creates a new preemption executor.
 func newExecutor(fh fwk.Handle) *Executor {
 	e := &Executor{
-		fh:                           fh,
-		podLister:                    fh.SharedInformerFactory().Core().V1().Pods().Lister(),
-		preempting:                   sets.New[types.UID](),
-		lastVictimsPendingPreemption: make(map[types.UID]pendingVictim),
+		fh:                                   fh,
+		podLister:                            fh.SharedInformerFactory().Core().V1().Pods().Lister(),
+		preempting:                           sets.New[types.UID](),
+		podGroupPreempting:                   sets.New[util.PodGroupKey](),
+		lastVictimsPendingPreemption:         make(map[types.UID]pendingVictim),
+		podGroupLastVictimsPendingPreemption: make(map[util.PodGroupKey]pendingVictim),
 	}
 
 	e.PreemptPod = func(ctx context.Context, c Candidate, preemptor Preemptor, victim *v1.Pod, pluginName string) error {
@@ -79,12 +86,21 @@ func newExecutor(fh fwk.Handle) *Executor {
 
 		representative := preemptor.GetRepresentativePod()
 		skipAPICall := false
+		eventMessage := fmt.Sprintf("Preempted by pod %v on domain %v", representative.UID, c.Name())
 		// If the victim is a WaitingPod, try to preempt it without a delete call (victim will go back to backoff queue).
 		// Otherwise we should delete the victim.
 		if waitingPod := e.fh.GetWaitingPod(victim.UID); waitingPod != nil {
 			if waitingPod.Preempt(pluginName, "preempted") {
 				logger.V(2).Info("Preemptor preempted a waiting pod", "preemptor", klog.KObj(preemptor), "waitingPod", klog.KObj(victim), "domain", c.Name())
 				skipAPICall = true
+			}
+		} else if podInPreBind := e.fh.GetPodInPreBind(victim.UID); podInPreBind != nil {
+			// If the victim is in the preBind cancel the binding process.
+			if podInPreBind.CancelPod(fmt.Sprintf("preempted by %s", pluginName)) {
+				logger.V(2).Info("Preemptor pod rejected a pod in preBind", "preemptor", klog.KObj(preemptor), "podInPreBind", klog.KObj(victim), "node", c.Name())
+				skipAPICall = true
+			} else {
+				logger.V(5).Info("Failed to reject a pod in preBind, falling back to deletion via api call", "preemptor", klog.KObj(preemptor), "podInPreBind", klog.KObj(victim), "node", c.Name())
 			}
 		}
 		if !skipAPICall {
@@ -107,7 +123,7 @@ func newExecutor(fh fwk.Handle) *Executor {
 						logger.Error(err, "Could not add DisruptionTarget condition due to preemption", "preemptor", klog.KObj(preemptor), "victim", klog.KObj(victim))
 						return err
 					}
-					logger.V(2).Info("Victim Pod is already deleted", "preemptor", klog.KObj(preemptor), "victim", klog.KObj(victim), "node", c.Name())
+					logger.V(2).Info("Victim Pod is already deleted", "preemptor", klog.KObj(preemptor), "victim", klog.KObj(victim), "domain", c.Name())
 					return nil
 				}
 			}
@@ -116,16 +132,18 @@ func newExecutor(fh fwk.Handle) *Executor {
 					logger.Error(err, "Tried to preempted pod", "pod", klog.KObj(victim), "preemptor", klog.KObj(preemptor))
 					return err
 				}
-				logger.V(2).Info("Victim Pod is already deleted", "preemptor", klog.KObj(preemptor), "victim", klog.KObj(victim), "node", c.Name())
+				logger.V(2).Info("Victim Pod is already deleted", "preemptor", klog.KObj(preemptor), "victim", klog.KObj(victim), "domain", c.Name())
 				return nil
 			}
-			logger.V(2).Info("Preemptor preempted victim Pod", "preemptor", klog.KObj(preemptor), "victim", klog.KObj(victim), "node", c.Name())
+			logger.V(2).Info("Preemptor preempted victim Pod", "preemptor", klog.KObj(preemptor), "victim", klog.KObj(victim), "domain", c.Name())
+		} else {
+			eventMessage += " (in kube-scheduler memory)."
 		}
 
 		// TODO: Refactor 'representative' to be a runtime.Object that can handle either a Pod or a PodGroup.
 		// This change is deferred until the snapshotting feature is introduced, which will provide
 		// a consistent representation of PodGroups during the scheduling cycle.
-		fh.EventRecorder().Eventf(victim, representative, v1.EventTypeNormal, "Preempted", "Preempting", "Preempted by pod %v on node %v", representative.UID, c.Name())
+		fh.EventRecorder().Eventf(victim, representative, v1.EventTypeNormal, "Preempted", "Preempting", eventMessage)
 
 		return nil
 	}
@@ -171,8 +189,12 @@ func (e *Executor) prepareCandidateAsync(c Candidate, preemptor Preemptor, plugi
 	}
 
 	e.mu.Lock()
-	for _, p := range preemptor.Members() {
-		e.preempting.Insert(p.UID)
+	var pgKey util.PodGroupKey
+	if preemptor.IsPodGroup() {
+		pgKey = util.NewPodGroupKey(preemptor.GetNamespace(), preemptor.GetRepresentativePod().Spec.WorkloadRef)
+		e.podGroupPreempting.Insert(pgKey)
+	} else {
+		e.preempting.Insert(preemptor.GetRepresentativePod().UID)
 	}
 	e.mu.Unlock()
 
@@ -233,8 +255,10 @@ func (e *Executor) prepareCandidateAsync(c Candidate, preemptor Preemptor, plugi
 		if preemptLastVictim {
 			lastVictim := victimPods[len(victimPods)-1]
 			e.mu.Lock()
-			for _, p := range preemptor.Members() {
-				e.lastVictimsPendingPreemption[p.UID] = pendingVictim{namespace: lastVictim.Namespace, name: lastVictim.Name}
+			if preemptor.IsPodGroup() {
+				e.podGroupLastVictimsPendingPreemption[pgKey] = pendingVictim{namespace: lastVictim.Namespace, name: lastVictim.Name}
+			} else {
+				e.lastVictimsPendingPreemption[preemptor.GetRepresentativePod().UID] = pendingVictim{namespace: lastVictim.Namespace, name: lastVictim.Name}
 			}
 			e.mu.Unlock()
 
@@ -244,9 +268,12 @@ func (e *Executor) prepareCandidateAsync(c Candidate, preemptor Preemptor, plugi
 			}
 		}
 		e.mu.Lock()
-		for _, p := range preemptor.Members() {
-			e.preempting.Delete(p.UID)
-			delete(e.lastVictimsPendingPreemption, p.UID)
+		if preemptor.IsPodGroup() {
+			e.podGroupPreempting.Delete(pgKey)
+			delete(e.podGroupLastVictimsPendingPreemption, pgKey)
+		} else {
+			e.preempting.Delete(preemptor.GetRepresentativePod().UID)
+			delete(e.lastVictimsPendingPreemption, preemptor.GetRepresentativePod().UID)
 		}
 		e.mu.Unlock()
 
@@ -294,6 +321,34 @@ func (e *Executor) prepareCandidate(ctx context.Context, c Candidate, preemptor 
 	}
 
 	return nil
+}
+
+// IsPodGroupRunningPreemption checks if a PodGroup is currently triggering preemption.
+func (e *Executor) IsPodGroupRunningPreemption(pgKey util.PodGroupKey) bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	if !e.podGroupPreempting.Has(pgKey) {
+		return false
+	}
+
+	victim, ok := e.podGroupLastVictimsPendingPreemption[pgKey]
+	if !ok {
+		// Since pod group is in `podGroupPreempting` but last victim is not registered yet, the async preemption is pending.
+		return true
+	}
+	// PodGroup is waiting for preemption of one last victim. We can check if the victim has already been deleted.
+	victimPod, err := e.podLister.Pods(victim.namespace).Get(victim.name)
+	if err != nil {
+		// Victim already deleted, preemption is done.
+		return false
+	}
+	if victimPod.DeletionTimestamp != nil {
+		// Victim deletion has started, preemption is done.
+		return false
+	}
+	// Preemption of the last pod is still ongoing.
+	return true
 }
 
 // IsPodRunningPreemption returns true if the pod is currently triggering preemption asynchronously.
