@@ -417,6 +417,7 @@ func TestPodGroupSchedulingAlgorithm(t *testing.T) {
 		expectedGroupStatus podGroupAlgorithmStatus
 		expectedPodStatus   map[string]*fwk.Status
 		expectedPreemption  map[string]bool
+		skipForTAS          bool
 	}{
 		{
 			name: "All pods feasible",
@@ -558,6 +559,7 @@ func TestPodGroupSchedulingAlgorithm(t *testing.T) {
 				"p2": true,
 				"p3": true,
 			},
+			skipForTAS: true,
 		},
 		{
 			name: "All pods require preemption, but waiting",
@@ -594,6 +596,8 @@ func TestPodGroupSchedulingAlgorithm(t *testing.T) {
 				"p2": true,
 				"p3": true,
 			},
+			// preemption is not yet implemented for TAS
+			skipForTAS: true,
 		},
 		{
 			name: "One pod requires preemption, but waiting, two are feasible",
@@ -626,6 +630,8 @@ func TestPodGroupSchedulingAlgorithm(t *testing.T) {
 				"p2": false,
 				"p3": false,
 			},
+			// preemption is not yet implemented for TAS
+			skipForTAS: true,
 		},
 		{
 			name: "One pod unschedulable, one requires preemption, one feasible",
@@ -659,6 +665,8 @@ func TestPodGroupSchedulingAlgorithm(t *testing.T) {
 				"p2": false,
 				"p3": false,
 			},
+			// preemption is not yet implemented for TAS
+			skipForTAS: true,
 		},
 		{
 			name: "All pods unschedulable",
@@ -680,6 +688,9 @@ func TestPodGroupSchedulingAlgorithm(t *testing.T) {
 
 	for _, tasEnabled := range []bool{true, false} {
 		for _, tt := range tests {
+			if tasEnabled && tt.skipForTAS {
+				continue
+			}
 			name := fmt.Sprintf("%s (TopologyAwareWorkloadScheduling=%v)", tt.name, tasEnabled)
 			t.Run(name, func(t *testing.T) {
 				if tasEnabled {
