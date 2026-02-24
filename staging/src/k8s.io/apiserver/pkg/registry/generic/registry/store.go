@@ -393,6 +393,9 @@ func (e *Store) ListPredicate(ctx context.Context, p storage.SelectionPredicate,
 	}
 	p.Limit = options.Limit
 	p.Continue = options.Continue
+	p.ShardingStrategy = options.ShardingStrategy
+	p.ShardRangeStart = options.ShardRangeStart
+	p.ShardRangeEnd = options.ShardRangeEnd
 	list := e.NewListFunc()
 	qualifiedResource := e.qualifiedResourceFromContext(ctx)
 	storageOpts := storage.ListOptions{
@@ -400,6 +403,9 @@ func (e *Store) ListPredicate(ctx context.Context, p storage.SelectionPredicate,
 		ResourceVersionMatch: options.ResourceVersionMatch,
 		Predicate:            p,
 		Recursive:            true,
+		ShardingStrategy:     options.ShardingStrategy,
+		ShardRangeStart:      options.ShardRangeStart,
+		ShardRangeEnd:        options.ShardRangeEnd,
 	}
 
 	// if we're not already namespace-scoped, see if the field selector narrows the scope of the watch
@@ -1429,13 +1435,24 @@ func (e *Store) Watch(ctx context.Context, options *metainternalversion.ListOpti
 	if options != nil {
 		resourceVersion = options.ResourceVersion
 		predicate.AllowWatchBookmarks = options.AllowWatchBookmarks
+		predicate.ShardingStrategy = options.ShardingStrategy
+		predicate.ShardRangeStart = options.ShardRangeStart
+		predicate.ShardRangeEnd = options.ShardRangeEnd
 	}
 	return e.WatchPredicate(ctx, predicate, resourceVersion, options.SendInitialEvents)
 }
 
 // WatchPredicate starts a watch for the items that matches.
 func (e *Store) WatchPredicate(ctx context.Context, p storage.SelectionPredicate, resourceVersion string, sendInitialEvents *bool) (watch.Interface, error) {
-	storageOpts := storage.ListOptions{ResourceVersion: resourceVersion, Predicate: p, Recursive: true, SendInitialEvents: sendInitialEvents}
+	storageOpts := storage.ListOptions{
+		ResourceVersion:   resourceVersion,
+		Predicate:         p,
+		Recursive:         true,
+		SendInitialEvents: sendInitialEvents,
+		ShardingStrategy:  p.ShardingStrategy,
+		ShardRangeStart:   p.ShardRangeStart,
+		ShardRangeEnd:     p.ShardRangeEnd,
+	}
 
 	// if we're not already namespace-scoped, see if the field selector narrows the scope of the watch
 	if requestNamespace, _ := genericapirequest.NamespaceFrom(ctx); len(requestNamespace) == 0 {
