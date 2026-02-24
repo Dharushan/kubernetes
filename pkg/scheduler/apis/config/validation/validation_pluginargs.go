@@ -324,7 +324,7 @@ func ValidateNodeResourcesFitArgs(path *field.Path, args *config.NodeResourcesFi
 func ValidatePlacementBinPackingArgs(path *field.Path, args *config.PlacementBinPackingArgs, fts feature.Features) error {
 	var allErrs field.ErrorList
 
-	if fts.EnableWorkloadSchedulingCycle {
+	if fts.EnableTopologyAwareWorkloadScheduling {
 		allErrs = append(allErrs, validateScoringStrategy(args.ScoringStrategy, path.Child("ScoringStrategy"))...)
 	} else {
 		allErrs = append(allErrs, field.Forbidden(path.Child("ScoringStrategy"), "WorkloadSchedulingCycle feature gate is disabled"))

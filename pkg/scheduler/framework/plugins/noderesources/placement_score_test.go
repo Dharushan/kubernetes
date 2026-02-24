@@ -24,7 +24,7 @@ func TestPlacementBinPackingArgsValidation(t *testing.T) {
 	}{
 		{
 			name:     "Succeeds if feature is enabled and strategy is set",
-			features: feature.Features{EnableWorkloadSchedulingCycle: true},
+			features: feature.Features{EnableTopologyAwareWorkloadScheduling: true},
 			args: &config.PlacementBinPackingArgs{
 				ScoringStrategy: &config.ScoringStrategy{
 					Type: config.LeastAllocated,
@@ -38,7 +38,7 @@ func TestPlacementBinPackingArgsValidation(t *testing.T) {
 		},
 		{
 			name:     "Fails to validate if feature is not enabled",
-			features: feature.Features{EnableWorkloadSchedulingCycle: false},
+			features: feature.Features{EnableTopologyAwareWorkloadScheduling: false},
 			args: &config.PlacementBinPackingArgs{
 				ScoringStrategy: &config.ScoringStrategy{
 					Type: config.LeastAllocated,
@@ -52,13 +52,13 @@ func TestPlacementBinPackingArgsValidation(t *testing.T) {
 		},
 		{
 			name:        "Fails to validate if scoring strategy is unset",
-			features:    feature.Features{EnableWorkloadSchedulingCycle: true},
+			features:    feature.Features{EnableTopologyAwareWorkloadScheduling: true},
 			args:        &config.PlacementBinPackingArgs{},
 			expectedErr: true,
 		},
 		{
 			name:     "Fails to validate if scoring strategy is unknown",
-			features: feature.Features{EnableWorkloadSchedulingCycle: true},
+			features: feature.Features{EnableTopologyAwareWorkloadScheduling: true},
 			args: &config.PlacementBinPackingArgs{
 				ScoringStrategy: &config.ScoringStrategy{
 					Type: "foo",
@@ -233,7 +233,7 @@ func TestPlacementBinPackingScore(t *testing.T) {
 			snapshot := cache.NewSnapshot(tc.preExistingPods, tc.nodes)
 			fh, _ := runtime.NewFramework(tCtx, nil, nil, runtime.WithSnapshotSharedLister(snapshot))
 			plugin, err := NewPlacementBinPacking(tCtx, &config.PlacementBinPackingArgs{ScoringStrategy: tc.strategy},
-				fh, feature.Features{EnableWorkloadSchedulingCycle: true})
+				fh, feature.Features{EnableTopologyAwareWorkloadScheduling: true})
 
 			if err != nil {
 				t.Fatal(err)
