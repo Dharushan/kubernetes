@@ -291,9 +291,9 @@ func (s *Snapshot) forgetAllAssumedPods(logger klog.Logger) {
 }
 
 // AssumePlacement sets placement context in the snapshot.
-// The snapshot should not be updated while placement is set.
-// The placement should be unset with ClearPlacement once it's no longer needed.
-// Using this function with a placement already set will replace the previous placement.
+// The snapshot should not be updated if a placement is assumed.
+// The placement should be unset with ForgetPlacement once it's no longer needed.
+// Using this function with a placement already assumed will replace the previous placement.
 // This function should only be used by the scheduler to limit the node candidates for scheduling.
 // This function is not thread safe.
 func (s *Snapshot) AssumePlacement(placement *fwk.PlacementInfo) error {
@@ -328,16 +328,16 @@ func (s *Snapshot) ForgetPlacement() {
 	s.placementNodes = nil
 }
 
-// GetNodesInPlacement returns the NodeInfo of the given node name within the current placement.
+// GetNodeInPlacement returns the NodeInfo of the given node name within the current placement.
 // If no placement is set, this is equivalent to Get.
 // Placement is typically set in the pod group scheduling cycle.
 // This function should only be used by the scheduler to limit the node candidates for scheduling.
 // Plugins normally do not need this information.
-func (s *Snapshot) GetNodesInPlacement(nodeName string) (fwk.NodeInfo, error) {
+func (s *Snapshot) GetNodeInPlacement(nodeName string) (fwk.NodeInfo, error) {
 	if s.placementNodes == nil || s.placementNodes.nodeInfoSet.Has(nodeName) {
 		return s.Get(nodeName)
 	}
-	return nil, fmt.Errorf("Node %q not found in placement", nodeName)
+	return nil, fmt.Errorf("node %q not found in placement", nodeName)
 }
 
 // ListNodesInPlacement returns the list of nodes in the snapshot within the current placement.
