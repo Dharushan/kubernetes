@@ -92,6 +92,12 @@ type ListMeta struct {
 	// should not rely on the remainingItemCount to be set or to be exact.
 	// +optional
 	RemainingItemCount *int64 `json:"remainingItemCount,omitempty" protobuf:"bytes,4,opt,name=remainingItemCount"`
+
+	// sharded indicates this list is a filtered subset of the full list, as selected by a
+	// shard selector on the request. Clients should not cache sharded list responses as a
+	// full representation of the collection.
+	// +optional
+	Sharded bool `json:"sharded,omitempty" protobuf:"varint,5,opt,name=sharded"`
 }
 
 // Field path constants that are specific to the internal API
@@ -430,6 +436,18 @@ type ListOptions struct {
 	// compatibility reasons) and to false otherwise.
 	// +optional
 	SendInitialEvents *bool `json:"sendInitialEvents,omitempty" protobuf:"varint,11,opt,name=sendInitialEvents"`
+
+	// shardingStrategy Instructs the server to shard based on the object's unique ID.
+	// +optional
+	ShardingStrategy string `json:"shardingStrategy,omitempty" protobuf:"bytes,12,opt,name=shardingStrategy"`
+
+	// shardRangeStart Defines the inclusive range (<=) of virtual buckets this client wants to receive
+	// +optional
+	ShardRangeStart string `json:"shardRangeStart,omitempty" protobuf:"bytes,13,opt,name=shardRangeStart"`
+
+	// shardRangeEnd Defines the inclusive range (>=) of virtual buckets this client wants to receive
+	// +optional
+	ShardRangeEnd string `json:"shardRangeEnd,omitempty" protobuf:"bytes,14,opt,name=shardRangeEnd"`
 }
 
 const (
