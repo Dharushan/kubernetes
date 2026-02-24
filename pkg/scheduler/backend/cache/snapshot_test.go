@@ -786,6 +786,13 @@ func TestSnapshot_Placement(t *testing.T) {
 				if nodes[0] != node {
 					t.Errorf("node from ListNodesInPlacement is not the same instance as from GetNodeInPlacement")
 				}
+				snapshotNode, err := snapshot.Get("n2")
+				if err != nil {
+					t.Fatalf("expected Get to find node but instead of unexpected error: %v", err)
+				}
+				if snapshotNode != node {
+					t.Fatalf("node from Get is not the same instance as from GetNodeInPlacement")
+				}
 				pods := node.GetPods()
 				if len(pods) != 1 {
 					t.Fatalf("unexpected number of pods on node, want: %v, got: %v", 1, len(pods))
