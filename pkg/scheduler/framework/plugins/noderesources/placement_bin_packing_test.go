@@ -132,7 +132,9 @@ func TestPlacementBinPackingScore(t *testing.T) {
 					{Name: "memory", Weight: 1},
 				},
 			},
-			// ((1000m+2000m)/(5000m+5000m)+(0+2000)/(5000+5000))/2
+			// CPU: (1000m + 2000m) / (5000m + 5000m) = 0.3
+			// Memory: (0 + 2000) / (5000 + 5000) = 0.2
+			// Score: MaxNodeScore * (0.3 + 0.2) / 2 = 25
 			expectedScore: 25,
 		},
 		{
@@ -157,7 +159,9 @@ func TestPlacementBinPackingScore(t *testing.T) {
 					{Name: "memory", Weight: 1},
 				},
 			},
-			// (4*(1000m+2000m)/(5000m+5000m)+(0+2000)/(5000+5000))/5
+			// CPU: (1000m + 2000m) / (5000m + 5000m) = 0.3
+			// Memory: (0 + 2000) / (5000 + 5000) = 0.2
+			// Score: MaxNodeScore * (4 * 0.3 + 0.2) / 5 = 28
 			expectedScore: 28,
 		},
 		{
@@ -210,7 +214,9 @@ func TestPlacementBinPackingScore(t *testing.T) {
 					{Name: "memory", Weight: 1},
 				},
 			},
-			// ((1000m+2000m+1000m)/(5000m+5000m)+(0+2000+0)/(5000+5000))/2
+			// CPU: (1000m + 2000m + 1000m) / (5000m + 5000m) = 0.4
+			// Memory: (0 + 2000 + 0) / (5000 + 5000) = 0.2
+			// Score: MaxNodeScore * (0.3 + 0.2) / 2 = 30
 			expectedScore: 30,
 		},
 		{
@@ -239,7 +245,10 @@ func TestPlacementBinPackingScore(t *testing.T) {
 					{Name: "nvidia.com/gpu", Weight: 1},
 				},
 			},
-			// ((1000m+1000m+1000m)/(5000m+5000m)+(0+2000+0)/(5000+5000)+(0+1+0)/(5+5))/3
+			// CPU: (1000m + 1000m + 1000m) / (5000m + 5000m) = 0.3
+			// Memory: (0 + 2000 + 0) / (5000 + 5000) = 0.2
+			// GPU: (0 + 1 + 0) / (5 + 5) = 0.1
+			// Score: MaxNodeScore * (0.3 + 0.2 + 0.1) / 3 = 20
 			expectedScore: 20,
 		},
 		{
@@ -268,7 +277,10 @@ func TestPlacementBinPackingScore(t *testing.T) {
 					{Name: "nvidia.com/gpu", Weight: 1},
 				},
 			},
-			// ((1000m+1000m+1000m)/(5000m+5000m)+(0+2000+0)/(5000+5000))/2
+			// CPU: (1000m + 1000m + 1000m) / (5000m + 5000m) = 0.3
+			// Memory: (0 + 2000 + 0) / (5000 + 5000) = 0.2
+			// GPU: not included as it isn't requested by the pods
+			// Score: MaxNodeScore * (0.3 + 0.2) / 2 = 25
 			expectedScore: 25,
 		},
 	}
@@ -345,7 +357,7 @@ func TestPlacementBinPackingScore_Strategies(t *testing.T) {
 					{Name: "memory", Weight: 1},
 				},
 			},
-			// (50 + 90) / 2
+			// Score: MaxNodeScore * ((1 - 0.5) + (1 - 0.1)) / 2 = 70
 			expectedScore: 70,
 		},
 		{
@@ -357,7 +369,7 @@ func TestPlacementBinPackingScore_Strategies(t *testing.T) {
 					{Name: "memory", Weight: 1},
 				},
 			},
-			// (50 + 10) / 2
+			// Score: MaxNodeScore * (0.5 + 0.1) / 2 = 30
 			expectedScore: 30,
 		},
 		{
@@ -375,7 +387,6 @@ func TestPlacementBinPackingScore_Strategies(t *testing.T) {
 					},
 				},
 			},
-			// (50 + 90) / 2
 			expectedScore: 70,
 		},
 		{
@@ -393,7 +404,6 @@ func TestPlacementBinPackingScore_Strategies(t *testing.T) {
 					},
 				},
 			},
-			// (50 + 10) / 2
 			expectedScore: 30,
 		},
 		{
@@ -412,7 +422,12 @@ func TestPlacementBinPackingScore_Strategies(t *testing.T) {
 					},
 				},
 			},
-			// (100 + 20) / 2
+			// Interpolation between the two bounding points (x1, y1) and (x2, y2):
+			// y = y1 + (x - x1) * (y2 - y1) / (x2 - x1)
+			// Results are scaled by MaxNodeScore/MaxShapeScore (100/10=10)
+			// CPU: interpolate between (0,0) and (50,10) for x=50, scaled result: 100
+			// Memory: interpolate between (0,0) and (50,10) for x=10, scaled result: 20
+			// Score: (100 + 20) / 2 = 60
 			expectedScore: 60,
 		},
 	}
