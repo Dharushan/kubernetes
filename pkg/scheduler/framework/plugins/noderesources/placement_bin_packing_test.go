@@ -107,8 +107,8 @@ func TestPlacementBinPackingScore(t *testing.T) {
 		podGroup            []*v1.Pod
 		podGroupAssignments map[types.UID]string
 		preExistingPods     []*v1.Pod
-		expectedScore       int64
 		strategy            *config.ScoringStrategy
+		expectedScore       int64
 	}{
 		{
 			name: "Computes score based on total requests",
@@ -125,8 +125,6 @@ func TestPlacementBinPackingScore(t *testing.T) {
 				"foo": "node1",
 				"bar": "node2",
 			},
-			// ((1000m+2000m)/(5000m+5000m)+(0+2000)/(5000+5000))/2
-			expectedScore: 25,
 			strategy: &config.ScoringStrategy{
 				Type: config.MostAllocated,
 				Resources: []config.ResourceSpec{
@@ -134,6 +132,8 @@ func TestPlacementBinPackingScore(t *testing.T) {
 					{Name: "memory", Weight: 1},
 				},
 			},
+			// ((1000m+2000m)/(5000m+5000m)+(0+2000)/(5000+5000))/2
+			expectedScore: 25,
 		},
 		{
 			name: "Computes score using weights",
@@ -150,8 +150,6 @@ func TestPlacementBinPackingScore(t *testing.T) {
 				"foo": "node1",
 				"bar": "node2",
 			},
-			// (4*(1000m+2000m)/(5000m+5000m)+(0+2000)/(5000+5000))/5
-			expectedScore: 28,
 			strategy: &config.ScoringStrategy{
 				Type: config.MostAllocated,
 				Resources: []config.ResourceSpec{
@@ -159,6 +157,8 @@ func TestPlacementBinPackingScore(t *testing.T) {
 					{Name: "memory", Weight: 1},
 				},
 			},
+			// (4*(1000m+2000m)/(5000m+5000m)+(0+2000)/(5000+5000))/5
+			expectedScore: 28,
 		},
 		{
 			name: "Does not include nodes from outside of placement",
@@ -176,7 +176,6 @@ func TestPlacementBinPackingScore(t *testing.T) {
 				"foo": "node1",
 				"bar": "node2",
 			},
-			expectedScore: 25,
 			strategy: &config.ScoringStrategy{
 				Type: config.MostAllocated,
 				Resources: []config.ResourceSpec{
@@ -184,6 +183,7 @@ func TestPlacementBinPackingScore(t *testing.T) {
 					{Name: "memory", Weight: 1},
 				},
 			},
+			expectedScore: 25,
 		},
 		{
 			name: "Includes pre-existing pods from outside of pod group",
@@ -203,8 +203,6 @@ func TestPlacementBinPackingScore(t *testing.T) {
 			preExistingPods: []*v1.Pod{
 				st.MakePod().Node("node1").UID("baz").Req(cpuAndMemory("1000m", "0")).Obj(),
 			},
-			// ((1000m+2000m+1000m)/(5000m+5000m)+(0+2000+0)/(5000+5000))/2
-			expectedScore: 30,
 			strategy: &config.ScoringStrategy{
 				Type: config.MostAllocated,
 				Resources: []config.ResourceSpec{
@@ -212,6 +210,8 @@ func TestPlacementBinPackingScore(t *testing.T) {
 					{Name: "memory", Weight: 1},
 				},
 			},
+			// ((1000m+2000m+1000m)/(5000m+5000m)+(0+2000+0)/(5000+5000))/2
+			expectedScore: 30,
 		},
 		{
 			name: "Includes scalar resources if any pod in pod group has nonzero requests",
@@ -231,8 +231,6 @@ func TestPlacementBinPackingScore(t *testing.T) {
 			preExistingPods: []*v1.Pod{
 				st.MakePod().Node("node1").UID("baz").Req(cpuAndMemoryAndGpu("1000m", "0", "0")).Obj(),
 			},
-			// ((1000m+1000m+1000m)/(5000m+5000m)+(0+2000+0)/(5000+5000)+(0+1+0)/(5+5))/3
-			expectedScore: 20,
 			strategy: &config.ScoringStrategy{
 				Type: config.MostAllocated,
 				Resources: []config.ResourceSpec{
@@ -241,6 +239,8 @@ func TestPlacementBinPackingScore(t *testing.T) {
 					{Name: "nvidia.com/gpu", Weight: 1},
 				},
 			},
+			// ((1000m+1000m+1000m)/(5000m+5000m)+(0+2000+0)/(5000+5000)+(0+1+0)/(5+5))/3
+			expectedScore: 20,
 		},
 		{
 			name: "Does not include scalar resources if all pods in pod group have zero requests",
@@ -260,8 +260,6 @@ func TestPlacementBinPackingScore(t *testing.T) {
 			preExistingPods: []*v1.Pod{
 				st.MakePod().Node("node1").UID("baz").Req(cpuAndMemoryAndGpu("1000m", "0", "1")).Obj(),
 			},
-			// ((1000m+1000m+1000m)/(5000m+5000m)+(0+2000+0)/(5000+5000))/2
-			expectedScore: 25,
 			strategy: &config.ScoringStrategy{
 				Type: config.MostAllocated,
 				Resources: []config.ResourceSpec{
@@ -270,6 +268,8 @@ func TestPlacementBinPackingScore(t *testing.T) {
 					{Name: "nvidia.com/gpu", Weight: 1},
 				},
 			},
+			// ((1000m+1000m+1000m)/(5000m+5000m)+(0+2000+0)/(5000+5000))/2
+			expectedScore: 25,
 		},
 	}
 	for _, tc := range testCases {
