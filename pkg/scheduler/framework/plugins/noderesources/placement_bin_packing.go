@@ -66,11 +66,7 @@ func (pl *PlacementBinPacking) ScorePlacement(ctx context.Context, state fwk.Pod
 	logger := klog.FromContext(ctx)
 	requested := make([]int64, len(pl.resources))
 	// Calculate requests for the pod group pods scheduled for this placement
-	for _, pod := range podGroup.GetUnscheduledPods() {
-		nodeName, ok := podGroupAssignments.UnscheduledPodsToNodes[pod.UID]
-		if !ok {
-			continue
-		}
+	for pod, nodeName := range podGroupAssignments.ProposedAssignments {
 		if _, err := pl.handle.SnapshotSharedLister().NodeInfos().Get(nodeName); err != nil {
 			logger.Error(nil, "pod assignment node not found in the snapshot", "pod", klog.KObj(pod), "node", nodeName)
 			continue

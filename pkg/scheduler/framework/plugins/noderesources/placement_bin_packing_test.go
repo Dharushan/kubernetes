@@ -304,6 +304,12 @@ func TestPlacementBinPackingScore(t *testing.T) {
 				}
 				placementNodes = append(placementNodes, nodeInfo)
 			}
+			proposedAssignments := make(map[*v1.Pod]string)
+			for _, pod := range tc.podGroup {
+				if nodeName, ok := tc.podGroupAssignments[pod.UID]; ok {
+					proposedAssignments[pod] = nodeName
+				}
+			}
 
 			score, status := plugin.ScorePlacement(tCtx, framework.NewCycleState(), &framework.PodGroupInfo{
 				UnscheduledPods: tc.podGroup,
@@ -311,7 +317,7 @@ func TestPlacementBinPackingScore(t *testing.T) {
 				PlacementInfo: &fwk.PlacementInfo{
 					PlacementNodes: placementNodes,
 				},
-				UnscheduledPodsToNodes: tc.podGroupAssignments,
+				ProposedAssignments: proposedAssignments,
 			})
 
 			if !status.IsSuccess() {
@@ -334,9 +340,9 @@ func TestPlacementBinPackingScore_Strategies(t *testing.T) {
 		st.MakePod().UID("foo").Req(cpuAndMemory("100m", "0")).Obj(),
 		st.MakePod().UID("bar").Req(cpuAndMemory("200m", "60")).Obj(),
 	}
-	podGroupAssignments := map[types.UID]string{
-		"foo": "node1",
-		"bar": "node2",
+	podGroupAssignments := map[*v1.Pod]string{
+		podGroup[0]: "node1",
+		podGroup[1]: "node2",
 	}
 
 	// Allocations:
@@ -458,7 +464,7 @@ func TestPlacementBinPackingScore_Strategies(t *testing.T) {
 				PlacementInfo: &fwk.PlacementInfo{
 					PlacementNodes: placementNodes,
 				},
-				UnscheduledPodsToNodes: podGroupAssignments,
+				ProposedAssignments: podGroupAssignments,
 			})
 
 			if !status.IsSuccess() {
