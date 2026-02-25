@@ -334,9 +334,21 @@ func (m *kubeGenericRuntimeManager) determinePodSandboxIPs(ctx context.Context, 
 	return podIPs
 }
 
-// getPodSandboxID gets the sandbox id by podUID and returns ([]sandboxID, error).
+// getPodSandboxIDByPodUID gets the sandbox id by podUID and returns ([]sandboxID, error).
 // Param state could be nil in order to get all sandboxes belonging to same pod.
 func (m *kubeGenericRuntimeManager) getSandboxIDByPodUID(ctx context.Context, podUID kubetypes.UID, state *runtimeapi.PodSandboxState) ([]string, error) {
+	sandboxes, err := m.getSandboxByPodUID(ctx, podUID, state)
+	if err != nil {
+		return nil, err
+	}
+	sandboxIDs := make([]string, len(sandboxes))
+	for i, s := range sandboxes {
+		sandboxIDs[i] = s.Id
+	}
+	return sandboxIDs, nil
+}
+
+func (m *kubeGenericRuntimeManager) getSandboxByPodUID(ctx context.Context, podUID kubetypes.UID, state *runtimeapi.PodSandboxState) ([]*runtimeapi.PodSandbox, error) {
 	logger := klog.FromContext(ctx)
 	filter := &runtimeapi.PodSandboxFilter{
 		LabelSelector: map[string]string{types.KubernetesPodUIDLabel: string(podUID)},
@@ -357,13 +369,8 @@ func (m *kubeGenericRuntimeManager) getSandboxIDByPodUID(ctx context.Context, po
 	}
 
 	// Sort with newest first.
-	sandboxIDs := make([]string, len(sandboxes))
 	sort.Sort(podSandboxByCreated(sandboxes))
-	for i, s := range sandboxes {
-		sandboxIDs[i] = s.Id
-	}
-
-	return sandboxIDs, nil
+	return sandboxes, nil
 }
 
 // GetPortForward gets the endpoint the runtime will serve the port-forward request from.

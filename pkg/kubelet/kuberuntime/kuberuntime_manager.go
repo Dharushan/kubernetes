@@ -505,6 +505,73 @@ func (m *kubeGenericRuntimeManager) GetPods(ctx context.Context, all bool) ([]*k
 	return result, nil
 }
 
+func (m *kubeGenericRuntimeManager) GetPod(ctx context.Context, podUID kubetypes.UID) (*kubecontainer.Pod, error) {
+	logger := klog.FromContext(ctx)
+
+	sandboxes, err := m.getSandboxByPodUID(ctx, podUID, nil)
+	if err != nil {
+		return nil, err
+	}
+	var pod *kubecontainer.Pod
+	for i := range sandboxes {
+		s := sandboxes[i]
+		if s.Metadata == nil {
+			logger.V(4).Info("Sandbox does not have metadata", "sandbox", s)
+			continue
+		}
+		if pod == nil {
+			pod = &kubecontainer.Pod{
+				ID:        podUID,
+				Name:      s.Metadata.Name,
+				Namespace: s.Metadata.Namespace,
+			}
+		}
+		converted, err := m.sandboxToKubeContainer(s)
+		if err != nil {
+			logger.V(4).Info("Convert sandbox of pod failed", "runtimeName", m.runtimeName, "sandbox", s, "podUID", podUID, "err", err)
+			continue
+		}
+		pod.Sandboxes = append(pod.Sandboxes, converted)
+		pod.CreatedAt = uint64(s.GetCreatedAt())
+	}
+
+	containers, err := m.getPodContainers(ctx, podUID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range containers {
+		c := containers[i]
+		if c.Metadata == nil {
+			logger.V(4).Info("Container does not have metadata", "container", c)
+			continue
+		}
+
+		labelledInfo := getContainerInfoFromLabels(ctx, c.Labels)
+		if pod == nil {
+			pod = &kubecontainer.Pod{
+				ID:        labelledInfo.PodUID,
+				Name:      labelledInfo.PodName,
+				Namespace: labelledInfo.PodNamespace,
+			}
+		}
+
+		converted, err := m.toKubeContainer(ctx, c)
+		if err != nil {
+			logger.V(4).Info("Convert container of pod failed", "runtimeName", m.runtimeName, "container", c, "podUID", labelledInfo.PodUID, "err", err)
+			continue
+		}
+
+		pod.Containers = append(pod.Containers, converted)
+	}
+
+	if pod == nil {
+		return nil, fmt.Errorf("Pod with UID %s not found", podUID)
+	}
+
+	logger.V(4).Info("Retrieved pod from runtime", "pod", format.PodDesc(pod.Name, pod.Namespace, podUID))
+	return pod, nil
+}
+
 // containerKillReason explains what killed a given container
 type containerKillReason string
 
@@ -951,7 +1018,7 @@ func (m *kubeGenericRuntimeManager) doPodResizeAction(ctx context.Context, pod *
 
 	// Always update the pod status once. Even if there was a resize error, the resize may have been
 	// partially actuated.
-	defer m.runtimeHelper.RequestPodReinspect(pod.UID)
+	defer m.runtimeHelper.RequestPodRelist(pod.UID, true)
 
 	if len(podContainerChanges.ContainersToUpdate[v1.ResourceMemory]) > 0 || podContainerChanges.UpdatePodResources || podContainerChanges.UpdatePodLevelResources {
 		if podResources.Memory == nil {
