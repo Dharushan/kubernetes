@@ -68298,24 +68298,31 @@ func schema_k8sio_kube_scheduler_config_v1_PlacementBinPackingArgs(ref common.Re
 				Description: "PlacementBinPackingArgs holds arguments used to configure the PlacementBinPacking plugin.",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
-					"TypeMeta": {
+					"kind": {
 						SchemaProps: spec.SchemaProps{
-							Default: map[string]interface{}{},
-							Ref:     ref(metav1.TypeMeta{}.OpenAPIModelName()),
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
 						},
 					},
-					"ScoringStrategy": {
+					"apiVersion": {
 						SchemaProps: spec.SchemaProps{
-							Description: "ScoringStrategy selects the node resource scoring strategy.",
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"scoringStrategy": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ScoringStrategy selects the placement resource scoring strategy.",
 							Ref:         ref(configv1.ScoringStrategy{}.OpenAPIModelName()),
 						},
 					},
 				},
-				Required: []string{"TypeMeta", "ScoringStrategy"},
 			},
 		},
 		Dependencies: []string{
-			metav1.TypeMeta{}.OpenAPIModelName(), configv1.ScoringStrategy{}.OpenAPIModelName()},
+			configv1.ScoringStrategy{}.OpenAPIModelName()},
 	}
 }
 
