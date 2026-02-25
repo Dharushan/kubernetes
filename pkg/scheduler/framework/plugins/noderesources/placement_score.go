@@ -30,7 +30,7 @@ func (pl *PlacementBinPacking) Name() string {
 func NewPlacementBinPacking(_ context.Context, plArgs runtime.Object, fh fwk.Handle, fts feature.Features) (*PlacementBinPacking, error) {
 	args, ok := plArgs.(*config.PlacementBinPackingArgs)
 	if !ok {
-		return nil, fmt.Errorf("want args to be of type NodeResourcesFitArgs, got %T", plArgs)
+		return nil, fmt.Errorf("want args to be of type PlacementBinPackingArgs, got %T", plArgs)
 	}
 	if err := validation.ValidatePlacementBinPackingArgs(nil, args, fts); err != nil {
 		return nil, err
@@ -45,10 +45,6 @@ func NewPlacementBinPacking(_ context.Context, plArgs runtime.Object, fh fwk.Han
 	}, nil
 }
 
-// ScorePlacement assigns a score to the placement based on the request to capacity ratio using all placement nodes as domain.
-//
-// This reflects the Score plugin implementation.
-// Score would accept a single pod and a single node, then score the capacity ratio on that node including that pod resource requests.
 // ScorePlacement scores capacity ratio on all nodes in the placement including all assigned pod group pods' resource requests.
 func (pl *PlacementBinPacking) ScorePlacement(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, podGroupAssignments *fwk.PodGroupAssignments) (int64, *fwk.Status) {
 	logger := klog.FromContext(ctx)

@@ -94,7 +94,8 @@ type CycleState interface {
 // PodGroupCycleState provides a mechanism for plugins that operate on pod groups to store and retrieve arbitrary data.
 // StateData stored by one plugin can be read, altered, or deleted by another plugin that operates on a pod group.
 // PodGroupCycleState does not provide any data protection, as all plugins are assumed to be
-// trusted.
+// trusted. It's highly recommended to use "write once, read many" pattern between phases to assure data consistency.
+// Sharing data between plugins should be done with care.
 type PodGroupCycleState interface {
 	// ShouldRecordPluginMetrics returns whether metrics.PluginExecutionDuration metrics
 	// should be recorded.
