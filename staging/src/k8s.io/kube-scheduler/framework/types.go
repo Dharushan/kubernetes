@@ -678,10 +678,10 @@ type PlacementInfo struct {
 // Can be used in the workload scheduling cycle to assume / nominate the pods once the best placement is found.
 type PodGroupAssignments struct {
 	*PlacementInfo
-	// UnscheduledPodsToNodes maps pods (by UID) to the nodes (by name) that were determined for a given placement
+	// ProposedAssignments maps pods (by UID) to the nodes (by name) that were determined for a given placement
 	// during the workload scheduling cycle.
 	// Can be used to rank the placements to find the best one.
 	// It can be useful to also retrieve the scheduled (assumed or assigned) pods and their nodes.
 	// WorkloadManager.PodGroupState can be used for that.
-	UnscheduledPodsToNodes map[types.UID]string
+	ProposedAssignments map[types.UID]string
 }
