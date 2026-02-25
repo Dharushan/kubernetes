@@ -647,7 +647,7 @@ func TestSnapshot_Placement(t *testing.T) {
 			},
 		},
 		{
-			name:           "When placement is set, List and Get is not affected and still uses snapshot nodes",
+			name:           "When placement is set, List and Get are not affected and still use snapshot nodes",
 			initialNodes:   []string{"n1", "n2", "n3"},
 			placementNodes: []string{"n2", "n3"},
 			testFn: func(t *testing.T, snapshot *Snapshot, placement *fwk.PlacementInfo) {
@@ -669,7 +669,7 @@ func TestSnapshot_Placement(t *testing.T) {
 			},
 		},
 		{
-			name:           "When ForgetPlacement is cleared through ForgetPlacement, nodes in placement are same as nodes in snapshot",
+			name:           "When placement is cleared through ForgetPlacement, nodes in placement are same as nodes in snapshot",
 			initialNodes:   []string{"n1", "n2", "n3"},
 			placementNodes: []string{"n2", "n3"},
 			testFn: func(t *testing.T, snapshot *Snapshot, placement *fwk.PlacementInfo) {
