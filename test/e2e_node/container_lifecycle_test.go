@@ -6965,9 +6965,11 @@ var _ = SIGDescribe(framework.WithSerial(), "Not Change Container Status", frame
 					},
 					Containers: []v1.Container{
 						{
-							Name:    "crasher",
-							Image:   defaultImage,
-							Command: []string{"sh", "-c", "sleep 5 && exit 1"},
+							Name:  "crasher",
+							Image: defaultImage,
+							// 30s ensures the container is still running after the 11s pre-restart
+							// sleep and kubelet restart complete, so we test the post-restart scenario.
+							Command: []string{"sh", "-c", "sleep 30 && exit 1"},
 						},
 					},
 				},
@@ -6976,12 +6978,32 @@ var _ = SIGDescribe(framework.WithSerial(), "Not Change Container Status", frame
 			client := e2epod.NewPodClient(f)
 			pod = client.Create(ctx, pod)
 
-			ginkgo.By("Waiting for the pod to be running")
-			err := e2epod.WaitForPodCondition(ctx, f.ClientSet, pod.Namespace, pod.Name, "PodRunning", f.Timeouts.PodStart,
+			ginkgo.By("Waiting for the pod to be running and ready")
+			err := e2epod.WaitForPodCondition(ctx, f.ClientSet, pod.Namespace, pod.Name, "PodReady", f.Timeouts.PodStart,
 				func(p *v1.Pod) (bool, error) {
-					return p.Status.Phase == v1.PodRunning, nil
+					if p.Status.Phase != v1.PodRunning {
+						return false, nil
+					}
+					for _, cond := range p.Status.Conditions {
+						if cond.Type == v1.PodReady && cond.Status == v1.ConditionTrue {
+							return true, nil
+						}
+					}
+					return false, nil
 				})
 			framework.ExpectNoError(err)
+
+			// The grace period for kubelet startup is 10 seconds, so we wait here for 11 seconds.
+			time.Sleep(time.Second * 11)
+
+			ginkgo.By("restarting the kubelet")
+			restartKubelet := mustStopKubelet(ctx, f)
+			restartKubelet(ctx)
+
+			ginkgo.By("ensuring kubelet is healthy")
+			gomega.Eventually(ctx, func() bool {
+				return kubeletHealthCheck(kubeletHealthCheckURL)
+			}, f.Timeouts.PodStart, f.Timeouts.Poll).Should(gomega.BeTrueBecause("kubelet should be started"))
 
 			ginkgo.By("Waiting for the container to crash")
 			err = e2epod.WaitForPodCondition(ctx, f.ClientSet, pod.Namespace, pod.Name, "ContainerTerminated", f.Timeouts.PodStart,
@@ -6996,21 +7018,7 @@ var _ = SIGDescribe(framework.WithSerial(), "Not Change Container Status", frame
 					}
 					return false, nil
 				})
-			framework.ExpectNoError(err)
-
-			// The grace period for kubelet startup is 10 seconds, so we wait here for 11 seconds
-			// to ensure that when the kubelet restarts, the sidecar container is considered
-			// to have started before the restart (isRestart=true condition).
-			time.Sleep(time.Second * 11)
-
-			ginkgo.By("restarting the kubelet")
-			restartKubelet := mustStopKubelet(ctx, f)
-			restartKubelet(ctx)
-
-			ginkgo.By("ensuring kubelet is healthy")
-			gomega.Eventually(ctx, func() bool {
-				return kubeletHealthCheck(kubeletHealthCheckURL)
-			}, f.Timeouts.PodStart, f.Timeouts.Poll).Should(gomega.BeTrueBecause("kubelet should be started"))
+			framework.ExpectNoError(err, "container should crash after 30 seconds")
 
 			ginkgo.By("Waiting for the container to be restarted")
 			err = e2epod.WaitForPodCondition(ctx, f.ClientSet, pod.Namespace, pod.Name, "ContainerRestarted", f.Timeouts.PodStart,
@@ -7025,7 +7033,7 @@ var _ = SIGDescribe(framework.WithSerial(), "Not Change Container Status", frame
 					}
 					return false, nil
 				})
-			framework.ExpectNoError(err, "container should be restarted after kubelet restart")
+			framework.ExpectNoError(err, "container should be restarted after crashing")
 
 			ginkgo.By("Verifying sidecar is still running")
 			p, err := client.Get(ctx, pod.Name, metav1.GetOptions{})

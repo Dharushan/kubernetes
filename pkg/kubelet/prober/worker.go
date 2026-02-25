@@ -243,12 +243,17 @@ func (w *worker) doProbe(ctx context.Context) (keepGoing bool) {
 		}
 	}
 
+	isRestartableInitContainer := w.isInitContainer() &&
+		w.container.RestartPolicy != nil &&
+		*w.container.RestartPolicy == v1.ContainerRestartPolicyAlways
+
 	if w.containerID.String() != c.ContainerID {
 		if !w.containerID.IsEmpty() {
 			w.resultsManager.Remove(w.containerID)
 		}
 
 		w.containerID = kubecontainer.ParseContainerID(c.ContainerID)
+
 		if !utilfeature.DefaultFeatureGate.Enabled(features.ChangeContainerStatusOnKubeletRestart) {
 			// On kubelet restart, we don't want to immediately set the probe result to Failure,
 			// as this could cause a container that was Ready to become NotReady.
@@ -264,11 +269,7 @@ func (w *worker) doProbe(ctx context.Context) (keepGoing bool) {
 			}
 
 			// For sidecars, always set the initial result even on restart
-			isSidecar := w.isInitContainer() &&
-				w.container.RestartPolicy != nil &&
-				*w.container.RestartPolicy == v1.ContainerRestartPolicyAlways
-
-			if !isRestart || isSidecar {
+			if !isRestart || isRestartableInitContainer {
 				w.resultsManager.Set(w.containerID, w.initialValue, w.pod)
 			}
 		} else {
@@ -290,9 +291,6 @@ func (w *worker) doProbe(ctx context.Context) (keepGoing bool) {
 		if !w.containerID.IsEmpty() {
 			w.resultsManager.Set(w.containerID, results.Failure, w.pod)
 		}
-
-		isRestartableInitContainer := w.isInitContainer() &&
-			w.container.RestartPolicy != nil && *w.container.RestartPolicy == v1.ContainerRestartPolicyAlways
 
 		// Abort if the container will not be restarted.
 		if utilfeature.DefaultFeatureGate.Enabled(features.ContainerRestartRules) {
