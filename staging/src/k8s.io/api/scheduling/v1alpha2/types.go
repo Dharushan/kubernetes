@@ -125,6 +125,13 @@ type PodGroupTemplate struct {
 	//
 	// +required
 	SchedulingPolicy PodGroupSchedulingPolicy `json:"schedulingPolicy" protobuf:"bytes,2,opt,name=schedulingPolicy"`
+
+	// SchedulingConstraints defines the scheduling constraints (e.g. topology) for this PodGroupTemplate.
+	//
+	// +featureGate=TopologyAwareWorkloadScheduling
+	// +optional
+	// +k8s:alpha(since:"1.36")=+k8s:optional
+	SchedulingConstraints *PodGroupSchedulingConstraints `json:"schedulingConstraints" protobuf:"bytes,3,opt,name=schedulingConstraints"`
 }
 
 // PodGroupSchedulingPolicy defines the scheduling configuration for a PodGroup.
@@ -230,6 +237,16 @@ type PodGroupSpec struct {
 	// +required
 	// +k8s:alpha(since:"1.36")=+k8s:immutable
 	SchedulingPolicy PodGroupSchedulingPolicy `json:"schedulingPolicy" protobuf:"bytes,2,opt,name=schedulingPolicy"`
+
+	// SchedulingConstraints defines the scheduling constraints (e.g. topology) for this instance of the PodGroup.
+	// It is copied from the template on PodGroup creation.
+	// This field is immutable.
+	//
+	// +featureGate=TopologyAwareWorkloadScheduling
+	// +optional
+	// +k8s:alpha(since:"1.36")=+k8s:optional
+	// +k8s:alpha(since:"1.36")=+k8s:immutable
+	SchedulingConstraints *PodGroupSchedulingConstraints `json:"schedulingConstraints,omitempty" protobuf:"bytes,3,opt,name=schedulingConstraints"`
 }
 
 // PodGroupStatus represents information about the status of a pod group.
@@ -300,4 +317,25 @@ type WorkloadPodGroupTemplateReference struct {
 	// +k8s:alpha(since:"1.36")=+k8s:required
 	// +k8s:alpha(since:"1.36")=+k8s:format=k8s-short-name
 	PodGroupTemplateName string `json:"podGroupTemplateName" protobuf:"bytes,2,opt,name=podGroupTemplateName"`
+}
+
+type PodGroupSchedulingConstraints struct {
+	// TopologyConstraints defines the topology constraints for the pod group.
+	//
+	// +optional
+	// +k8s:alpha(since:"1.36")=+k8s:maxItems=1
+	// +k8s:alpha(since:"1.36")=+k8s:optional
+	// +listType=atomic
+	TopologyConstraints []TopologyConstraint `json:"topologyConstraints,omitempty" protobuf:"bytes,1,rep,name=topologyConstraints"`
+}
+
+type TopologyConstraint struct {
+	// TopologyKey specifies the key of the node label representing the topology domain.
+	// All pods within the PodGroup must be colocated within the same domain instance.
+	// Different replicas of the PodGroup can land on different domain instances.
+	// Examples: "topology.kubernetes.io/rack"
+	//
+	// +required
+	// +k8s:alpha(since:"1.36")=+k8s:required
+	TopologyKey string `json:"topologyKey" protobuf:"bytes,1,opt,name=topologyKey"`
 }

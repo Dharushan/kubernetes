@@ -178,6 +178,11 @@ type PodGroupTemplate struct {
 	//
 	// +required
 	SchedulingPolicy PodGroupSchedulingPolicy
+
+	// SchedulingConstraints defines the scheduling constraints (e.g. topology) for this PodGroupTemplate.
+	//
+	// +optional
+	SchedulingConstraints *PodGroupSchedulingConstraints
 }
 
 // PodGroupSchedulingPolicy defines the scheduling configuration for a PodGroup.
@@ -272,6 +277,13 @@ type PodGroupSpec struct {
 	//
 	// +required
 	SchedulingPolicy PodGroupSchedulingPolicy
+
+	// SchedulingConstraints defines the scheduling constraints (e.g. topology) for this instance of the PodGroup.
+	// It is copied from the template on PodGroup creation.
+	// This field is immutable.
+	//
+	// +optional
+	SchedulingConstraints *PodGroupSchedulingConstraints
 }
 
 // PodGroupStatus represents information about the status of a pod group.
@@ -336,4 +348,21 @@ type WorkloadPodGroupTemplateReference struct {
 	//
 	// +required
 	PodGroupTemplateName string
+}
+
+type PodGroupSchedulingConstraints struct {
+	// TopologyConstraints defines the topology constraints for the pod group.
+	//
+	// +optional
+	TopologyConstraints []TopologyConstraint
+}
+
+type TopologyConstraint struct {
+	// TopologyKey specifies the key of the node label representing the topology domain.
+	// All pods within the PodGroup must be colocated within the same domain instance.
+	// Different replicas of the PodGroup can land on different domain instances.
+	// Examples: "topology.kubernetes.io/rack"
+	//
+	// +required
+	TopologyKey string
 }

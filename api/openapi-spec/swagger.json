@@ -19411,6 +19411,19 @@
         }
       ]
     },
+    "io.k8s.api.scheduling.v1alpha2.PodGroupSchedulingConstraints": {
+      "properties": {
+        "topologyConstraints": {
+          "description": "TopologyConstraints defines the topology constraints for the pod group.",
+          "items": {
+            "$ref": "#/definitions/io.k8s.api.scheduling.v1alpha2.TopologyConstraint"
+          },
+          "type": "array",
+          "x-kubernetes-list-type": "atomic"
+        }
+      },
+      "type": "object"
+    },
     "io.k8s.api.scheduling.v1alpha2.PodGroupSchedulingPolicy": {
       "description": "PodGroupSchedulingPolicy defines the scheduling configuration for a PodGroup.",
       "properties": {
@@ -19439,6 +19452,10 @@
         "podGroupTemplateRef": {
           "$ref": "#/definitions/io.k8s.api.scheduling.v1alpha2.PodGroupTemplateReference",
           "description": "PodGroupTemplateRef references a PodGroup template within other object (e.g. Workload) that was used to create the PodGroup. This field is immutable. This field is required but we might loosen this assumption in the future if a need for standalone, template-less Pod groups arises."
+        },
+        "schedulingConstraints": {
+          "$ref": "#/definitions/io.k8s.api.scheduling.v1alpha2.PodGroupSchedulingConstraints",
+          "description": "SchedulingConstraints defines the scheduling constraints (e.g. topology) for this instance of the PodGroup. It is copied from the template on PodGroup creation. This field is immutable."
         },
         "schedulingPolicy": {
           "$ref": "#/definitions/io.k8s.api.scheduling.v1alpha2.PodGroupSchedulingPolicy",
@@ -19476,6 +19493,10 @@
           "description": "Name is a unique identifier for the PodGroupTemplate within the Workload. It must be a DNS label. This field is immutable.",
           "type": "string"
         },
+        "schedulingConstraints": {
+          "$ref": "#/definitions/io.k8s.api.scheduling.v1alpha2.PodGroupSchedulingConstraints",
+          "description": "SchedulingConstraints defines the scheduling constraints (e.g. topology) for this PodGroupTemplate."
+        },
         "schedulingPolicy": {
           "$ref": "#/definitions/io.k8s.api.scheduling.v1alpha2.PodGroupSchedulingPolicy",
           "description": "SchedulingPolicy defines the scheduling policy for this PodGroupTemplate."
@@ -19503,6 +19524,18 @@
           }
         }
       ]
+    },
+    "io.k8s.api.scheduling.v1alpha2.TopologyConstraint": {
+      "properties": {
+        "topologyKey": {
+          "description": "TopologyKey specifies the key of the node label representing the topology domain. All pods within the PodGroup must be colocated within the same domain instance. Different replicas of the PodGroup can land on different domain instances. Examples: \"topology.kubernetes.io/rack\"",
+          "type": "string"
+        }
+      },
+      "required": [
+        "topologyKey"
+      ],
+      "type": "object"
     },
     "io.k8s.api.scheduling.v1alpha2.TypedLocalObjectReference": {
       "description": "TypedLocalObjectReference allows to reference typed object inside the same namespace.",
