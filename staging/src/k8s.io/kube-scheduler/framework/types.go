@@ -23,7 +23,6 @@ import (
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 	ndf "k8s.io/component-helpers/nodedeclaredfeatures"
 	"k8s.io/klog/v2"
@@ -642,9 +641,8 @@ func (h HostPortInfo) sanitize(ip, protocol *string) {
 // Typically used as an input to pod group scheduling cycle plugins.
 type PodGroupInfo interface {
 	// GetUnscheduledPods returns pods that are currently being considered for scheduling.
-	// It can be useful to also retrieve the scheduled (assumed or assigned) pods.
-	// WorkloadManager.PodGroupState can be used for that.
 	// The order of the pods is deterministic and based on signature, priority and timestamp.
+	// This structure only contains the pods considered for scheduling in the pod group scheduling cycle.
 	GetUnscheduledPods() []*v1.Pod
 
 	// GetWorkloadReference returns the workload reference that is used to identify the workload.
@@ -678,10 +676,8 @@ type PlacementInfo struct {
 // Can be used in the workload scheduling cycle to assume / nominate the pods once the best placement is found.
 type PodGroupAssignments struct {
 	*PlacementInfo
-	// ProposedAssignments maps pods (by UID) to the nodes (by name) that were determined for a given placement
+	// ProposedAssignments maps pods to the nodes (by name) that were determined for a given placement
 	// during the workload scheduling cycle.
-	// Can be used to rank the placements to find the best one.
-	// It can be useful to also retrieve the scheduled (assumed or assigned) pods and their nodes.
-	// WorkloadManager.PodGroupState can be used for that.
-	ProposedAssignments map[types.UID]string
+	// The pods are guaranteed to also be present in the PodGroupInfo.
+	ProposedAssignments map[*v1.Pod]string
 }
