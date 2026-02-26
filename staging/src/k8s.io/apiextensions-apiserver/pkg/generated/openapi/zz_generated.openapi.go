@@ -5414,6 +5414,13 @@ func schema_pkg_apis_meta_v1_ListOptions(ref common.ReferenceCallback) common.Op
 							Format:      "",
 						},
 					},
+					"selector": {
+						SchemaProps: spec.SchemaProps{
+							Description: "selector is a shard selector that restricts the list of returned objects using a functional grammar. The format is a comma-separated list of requirements, where each requirement is: shardRange(fieldPath,hexStart,hexEnd). The fieldPath specifies which metadata field to hash (e.g. object.metadata.uid). hexStart/hexEnd define the inclusive lower and exclusive upper bounds of the FNV-1a hash range. Empty bounds mean unbounded. Example: shardRange(object.metadata.uid,0000000000000000,8000000000000000) Requires the ShardableWatch feature gate to be enabled.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
 					"shardingStrategy": {
 						SchemaProps: spec.SchemaProps{
 							Description: "shardingStrategy Instructs the server to shard based on the object's unique ID.",

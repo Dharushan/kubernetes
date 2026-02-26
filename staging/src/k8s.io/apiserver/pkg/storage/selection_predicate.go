@@ -25,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/sharding"
 	"k8s.io/apiserver/pkg/endpoints/request"
 )
 
@@ -84,9 +85,14 @@ type SelectionPredicate struct {
 	Limit               int64
 	Continue            string
 	AllowWatchBookmarks bool
-	ShardingStrategy    string
-	ShardRangeStart     string
-	ShardRangeEnd       string
+	// ShardSelector is the parsed shard selector for filtering objects by hash range.
+	ShardSelector sharding.Selector
+	// ShardingStrategy Instructs the server to shard based on the object's unique ID.
+	ShardingStrategy string
+	// ShardRangeStart Defines the inclusive range (<=) of virtual buckets this client wants to receive
+	ShardRangeStart string
+	// ShardRangeEnd Defines the inclusive range (>=) of virtual buckets this client wants to receive
+	ShardRangeEnd string
 }
 
 // Matches returns true if the given object's labels and fields (as
@@ -176,16 +182,20 @@ func (s *SelectionPredicate) MatcherIndex(ctx context.Context) []MatchValue {
 	return result
 }
 
-// MatchesSharding returns true if the given object matches the sharding configuration
-// defined in s.ShardingStrategy, s.ShardRangeStart and s.ShardRangeEnd.
-// If ShardingStrategy is empty, it returns true (no sharding).
+// MatchesSharding returns true if the given object matches the sharding configuration.
+// If ShardSelector is set and non-empty, it delegates to ShardSelector.Matches().
+// Otherwise falls back to the legacy three-field logic for backward compatibility.
 func (s *SelectionPredicate) MatchesSharding(obj runtime.Object) (bool, error) {
+	// New selector-based path
+	if s.ShardSelector != nil && !s.ShardSelector.Empty() {
+		return s.ShardSelector.Matches(obj)
+	}
+
+	// Legacy three-field path (backward compat)
 	if s.ShardingStrategy == "" {
 		return true, nil
 	}
-	// Currently only support UID sharding
 	if s.ShardingStrategy != "uid" {
-		// TODO: return an error for unknown sharding strategies instead of silently passing.
 		return true, nil
 	}
 

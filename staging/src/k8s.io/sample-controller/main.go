@@ -19,6 +19,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"math/big"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -36,27 +37,24 @@ import (
 )
 
 var (
-	masterURL        string
-	kubeconfig       string
-	shardingStrategy string
-	shardRangeStart  string
-	shardRangeEnd    string
-	shard            int
-	shardTotal       int
+	masterURL  string
+	kubeconfig string
+	shard      int
+	shardTotal int
 )
 
 func main() {
 	klog.InitFlags(nil)
 	flag.Parse()
+
+	var shardSelector string
 	if shard != -1 && shardTotal > 0 {
 		if shard >= shardTotal {
 			klog.ErrorS(nil, "shard index must be less than shard total", "shard", shard, "total", shardTotal)
 			return
 		}
 		start, end := CalculateShardRange(shard, shardTotal)
-		shardingStrategy = "uid"
-		shardRangeStart = start
-		shardRangeEnd = end
+		shardSelector = fmt.Sprintf("shardRange(object.metadata.uid,%s,%s)", start, end)
 	}
 
 	// set up signals so we handle the shutdown signal gracefully
@@ -82,14 +80,8 @@ func main() {
 	}
 
 	tweakListOptions := func(options *metav1.ListOptions) {
-		if shardingStrategy != "" {
-			options.ShardingStrategy = shardingStrategy
-			if shardRangeStart != "" {
-				options.ShardRangeStart = shardRangeStart
-			}
-			if shardRangeEnd != "" {
-				options.ShardRangeEnd = shardRangeEnd
-			}
+		if shardSelector != "" {
+			options.Selector = shardSelector
 		}
 	}
 
@@ -114,36 +106,35 @@ func main() {
 func init() {
 	flag.StringVar(&kubeconfig, "kubeconfig", "", "Path to a kubeconfig. Only required if out-of-cluster.")
 	flag.StringVar(&masterURL, "master", "", "The address of the Kubernetes API server. Overrides any value in kubeconfig. Only required if out-of-cluster.")
-	flag.StringVar(&shardingStrategy, "sharding-strategy", "", "Strategy for sharding watches. Currently only 'uid' is supported.")
-	flag.StringVar(&shardRangeStart, "shard-range-start", "", "Start of the shard range (inclusive).")
-	flag.StringVar(&shardRangeEnd, "shard-range-end", "", "End of the shard range (inclusive).")
 	flag.IntVar(&shard, "shard", -1, "If set, the shard index to run. Must be used with --shard-total.")
 	flag.IntVar(&shardTotal, "shard-total", 0, "If set, the total number of shards. Must be used with --shard.")
 }
 
-// CalculateShardRange computes the [start, end) hex prefixes for a given shard.
+// CalculateShardRange computes the [start, end) 16-char hex prefixes for a given shard
+// in the FNV-1a 64-bit hash space (0x0000000000000000 to 0xffffffffffffffff).
 // index is 0-based (0 to total-1).
-// We *could* eventually make this a helper function in client-go, but for alpha this will be user defined.
-// Based on data, we can determine if we need to make the library more high level such that users don't have to manually calculate shard.
 func CalculateShardRange(index, total int) (start, end string) {
 	if total <= 1 {
 		return "", "" // Match everything
 	}
 
-	span := 256 / total
-	startInt := span * index
-	endInt := span * (index + 1)
+	// FNV-1a 64-bit: full range is [0, 2^64)
+	maxVal := new(big.Int).Lsh(big.NewInt(1), 64) // 2^64
+
+	span := new(big.Int).Div(maxVal, big.NewInt(int64(total)))
+	startVal := new(big.Int).Mul(span, big.NewInt(int64(index)))
+	endVal := new(big.Int).Mul(span, big.NewInt(int64(index+1)))
 
 	if index == total-1 {
-		end = "" // "Infinite" upper bound
+		end = "" // Unbounded upper
 	} else {
-		end = fmt.Sprintf("%02x", endInt)
+		end = fmt.Sprintf("%016x", endVal)
 	}
 
 	if index == 0 {
-		start = "" // "Infinite" lower bound
+		start = "" // Unbounded lower
 	} else {
-		start = fmt.Sprintf("%02x", startInt)
+		start = fmt.Sprintf("%016x", startVal)
 	}
 
 	return start, end

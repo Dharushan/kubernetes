@@ -899,7 +899,7 @@ func (s *store) GetList(ctx context.Context, key string, opts storage.ListOption
 	if err := s.versioner.UpdateList(listObj, uint64(withRev), continueValue, remainingItemCount); err != nil {
 		return err
 	}
-	if opts.Predicate.ShardingStrategy != "" {
+	if (opts.Predicate.ShardSelector != nil && !opts.Predicate.ShardSelector.Empty()) || opts.Predicate.ShardingStrategy != "" {
 		if setter, ok := listObj.(metav1.ShardedListInterface); ok {
 			setter.SetSharded(true)
 		}

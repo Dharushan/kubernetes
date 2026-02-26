@@ -511,6 +511,7 @@ func (c *Cacher) Watch(ctx context.Context, key string, opts storage.ListOptions
 		return nil, err
 	}
 	pred := opts.Predicate
+	pred.ShardSelector = opts.ShardSelector
 	pred.ShardingStrategy = opts.ShardingStrategy
 	pred.ShardRangeStart = opts.ShardRangeStart
 	pred.ShardRangeEnd = opts.ShardRangeEnd
@@ -673,6 +674,20 @@ func (c *Cacher) Watch(ctx context.Context, key string, opts storage.ListOptions
 		// We're simulating the immediate watch termination, which boils down to simply
 		// closing the watcher.
 		return newImmediateCloseWatcher(), nil
+	}
+
+	// Track sharded watch metrics
+	isSharded := pred.ShardSelector != nil && !pred.ShardSelector.Empty()
+	if !isSharded {
+		isSharded = pred.ShardingStrategy != ""
+	}
+	if isSharded {
+		metrics.RecordShardedWatchStarted(c.groupResource)
+		originalForget := watcher.forget
+		watcher.forget = func(drainWatcher bool) {
+			metrics.RecordShardedWatchStopped(c.groupResource)
+			originalForget(drainWatcher)
+		}
 	}
 
 	go watcher.processInterval(ctx, cacheInterval, requiredResourceVersion)

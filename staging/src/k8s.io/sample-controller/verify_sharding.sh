@@ -33,19 +33,19 @@ rm -f shard1.log shard2.log
 kubectl delete foo -l app=sharding-test 2>/dev/null || true
 kubectl delete deployment -l app=sharding-test 2>/dev/null || true
 
-echo "Starting Shard 1 (Range: 0... - 7...)..."
+echo "Starting Shard 1 (index 0 of 2)..."
 ./sample-controller \
   --kubeconfig=$KUBECONFIG \
-  --sharding-strategy=uid \
-  --shard-range-end=8 \
+  --shard=0 \
+  --shard-total=2 \
   --v=4 \
   > shard1.log 2>&1 &
 
-echo "Starting Shard 2 (Range: 8... - f...)..."
+echo "Starting Shard 2 (index 1 of 2)..."
 ./sample-controller \
   --kubeconfig=$KUBECONFIG \
-  --sharding-strategy=uid \
-  --shard-range-start=8 \
+  --shard=1 \
+  --shard-total=2 \
   --v=4 \
   > shard2.log 2>&1 &
 

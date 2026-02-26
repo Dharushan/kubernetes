@@ -393,6 +393,7 @@ func (e *Store) ListPredicate(ctx context.Context, p storage.SelectionPredicate,
 	}
 	p.Limit = options.Limit
 	p.Continue = options.Continue
+	p.ShardSelector = options.ShardSelector
 	p.ShardingStrategy = options.ShardingStrategy
 	p.ShardRangeStart = options.ShardRangeStart
 	p.ShardRangeEnd = options.ShardRangeEnd
@@ -403,6 +404,7 @@ func (e *Store) ListPredicate(ctx context.Context, p storage.SelectionPredicate,
 		ResourceVersionMatch: options.ResourceVersionMatch,
 		Predicate:            p,
 		Recursive:            true,
+		ShardSelector:        options.ShardSelector,
 		ShardingStrategy:     options.ShardingStrategy,
 		ShardRangeStart:      options.ShardRangeStart,
 		ShardRangeEnd:        options.ShardRangeEnd,
@@ -1435,6 +1437,7 @@ func (e *Store) Watch(ctx context.Context, options *metainternalversion.ListOpti
 	if options != nil {
 		resourceVersion = options.ResourceVersion
 		predicate.AllowWatchBookmarks = options.AllowWatchBookmarks
+		predicate.ShardSelector = options.ShardSelector
 		predicate.ShardingStrategy = options.ShardingStrategy
 		predicate.ShardRangeStart = options.ShardRangeStart
 		predicate.ShardRangeEnd = options.ShardRangeEnd
@@ -1449,6 +1452,7 @@ func (e *Store) WatchPredicate(ctx context.Context, p storage.SelectionPredicate
 		Predicate:         p,
 		Recursive:         true,
 		SendInitialEvents: sendInitialEvents,
+		ShardSelector:     p.ShardSelector,
 		ShardingStrategy:  p.ShardingStrategy,
 		ShardRangeStart:   p.ShardRangeStart,
 		ShardRangeEnd:     p.ShardRangeEnd,

@@ -27,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/sharding"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
 )
@@ -300,6 +301,8 @@ type ListOptions struct {
 	// ResourceVersion. The newest available data is preferred, but any data not older than this
 	// ResourceVersion may be served.
 	ResourceVersion string
+	// ShardSelector is the parsed shard selector for filtering objects by hash range.
+	ShardSelector sharding.Selector
 	// ShardingStrategy Instructs the server to shard based on the object's unique ID.
 	ShardingStrategy string
 	// ShardRangeStart Defines the inclusive range (<=) of virtual buckets this client wants to receive
