@@ -1317,36 +1317,108 @@ func (f *frameworkImpl) RunScorePlugins(ctx context.Context, state fwk.CycleStat
 	defer func() {
 		metrics.FrameworkExtensionPointDuration.WithLabelValues(metrics.Score, status.Code().String(), f.profileName).Observe(metrics.SinceInSeconds(startTime))
 	}()
-
-	plugins := make([]scorePluginWrapper[fwk.NodeScore], 0, len(f.scorePlugins))
+	allNodePluginScores := make([]fwk.NodePluginScores, len(nodes))
+	numPlugins := len(f.scorePlugins)
+	plugins := make([]fwk.ScorePlugin, 0, numPlugins)
+	pluginToNodeScores := make(map[string]fwk.NodeScoreList, numPlugins)
 	for _, pl := range f.scorePlugins {
 		if state.GetSkipScorePlugins().Has(pl.Name()) {
 			continue
 		}
-		plugins = append(plugins, f.newPodScorePluginWrapper(ctx, pl, state, pod, nodes))
+		plugins = append(plugins, pl)
+		pluginToNodeScores[pl.Name()] = make(fwk.NodeScoreList, len(nodes))
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	errCh := parallelize.NewResultChannel[error]()
 
-	ns = make([]fwk.NodePluginScores, len(nodes))
-	for i := range ns {
-		ns[i].Name = nodes[i].Node().Name
-		ns[i].Scores = make([]fwk.PluginScore, len(plugins))
-	}
-	status = runGenericScorePlugins(ctx, f.Parallelizer(), len(nodes), plugins, func(nodeIndex, pluginIndex int, s fwk.NodeScore) *fwk.Status {
-		pl := f.scorePlugins[pluginIndex]
-		if s.Score > fwk.MaxNodeScore || s.Score < fwk.MinNodeScore {
-			return fwk.AsStatus(fmt.Errorf("plugin %q returns an invalid score %v, it should in the range of [%v, %v] after normalizing", pl.Name(), s.Score, fwk.MinNodeScore, fwk.MaxNodeScore))
+	if len(plugins) > 0 {
+		logger := klog.FromContext(ctx)
+		verboseLogs := logger.V(4).Enabled()
+		if verboseLogs {
+			logger = klog.LoggerWithName(logger, "Score")
 		}
-		weightedScore := int64(f.scorePluginWeight[pl.Name()]) * s.Score
-		ns[nodeIndex].Scores[pluginIndex].Name = pl.Name()
-		ns[nodeIndex].Scores[pluginIndex].Score = weightedScore
-		ns[nodeIndex].TotalScore += weightedScore
-		return nil
-	}, metrics.Score)
-	if !status.IsSuccess() {
-		return nil, status
+		// Run Score method for each node in parallel.
+		f.Parallelizer().Until(ctx, len(nodes), func(index int) {
+			nodeInfo := nodes[index]
+			nodeName := nodeInfo.Node().Name
+			logger := logger
+			if verboseLogs {
+				logger = klog.LoggerWithValues(logger, "node", klog.ObjectRef{Name: nodeName})
+			}
+			for _, pl := range plugins {
+				ctx := ctx
+				if verboseLogs {
+					logger := klog.LoggerWithName(logger, pl.Name())
+					ctx = klog.NewContext(ctx, logger)
+				}
+				s, status := f.runScorePlugin(ctx, pl, state, pod, nodeInfo)
+				if !status.IsSuccess() {
+					err := fmt.Errorf("plugin %q failed with: %w", pl.Name(), status.AsError())
+					errCh.SendWithCancel(err, cancel)
+					return
+				}
+				pluginToNodeScores[pl.Name()][index] = fwk.NodeScore{
+					Name:  nodeName,
+					Score: s,
+				}
+			}
+		}, metrics.Score)
+		if err := errCh.Receive(); err != nil {
+			return nil, fwk.AsStatus(fmt.Errorf("running Score plugins: %w", err))
+		}
 	}
 
-	return ns, nil
+	// Run NormalizeScore method for each ScorePlugin in parallel.
+	f.Parallelizer().Until(ctx, len(plugins), func(index int) {
+		pl := plugins[index]
+		if pl.ScoreExtensions() == nil {
+			return
+		}
+		nodeScoreList := pluginToNodeScores[pl.Name()]
+		status := f.runScoreExtension(ctx, pl, state, pod, nodeScoreList)
+		if !status.IsSuccess() {
+			err := fmt.Errorf("plugin %q failed with: %w", pl.Name(), status.AsError())
+			errCh.SendWithCancel(err, cancel)
+			return
+		}
+	}, metrics.Score)
+	if err := errCh.Receive(); err != nil {
+		return nil, fwk.AsStatus(fmt.Errorf("running Normalize on Score plugins: %w", err))
+	}
+
+	// Apply score weight for each ScorePlugin in parallel,
+	// and then, build allNodePluginScores.
+	f.Parallelizer().Until(ctx, len(nodes), func(index int) {
+		nodePluginScores := fwk.NodePluginScores{
+			Name:   nodes[index].Node().Name,
+			Scores: make([]fwk.PluginScore, len(plugins)),
+		}
+
+		for i, pl := range plugins {
+			weight := f.scorePluginWeight[pl.Name()]
+			nodeScoreList := pluginToNodeScores[pl.Name()]
+			score := nodeScoreList[index].Score
+
+			if score > fwk.MaxNodeScore || score < fwk.MinNodeScore {
+				err := fmt.Errorf("plugin %q returns an invalid score %v, it should in the range of [%v, %v] after normalizing", pl.Name(), score, fwk.MinNodeScore, fwk.MaxNodeScore)
+				errCh.SendWithCancel(err, cancel)
+				return
+			}
+			weightedScore := score * int64(weight)
+			nodePluginScores.Scores[i] = fwk.PluginScore{
+				Name:  pl.Name(),
+				Score: weightedScore,
+			}
+			nodePluginScores.TotalScore += weightedScore
+		}
+		allNodePluginScores[index] = nodePluginScores
+	}, metrics.Score)
+	if err := errCh.Receive(); err != nil {
+		return nil, fwk.AsStatus(fmt.Errorf("applying score defaultWeights on Score plugins: %w", err))
+	}
+
+	return allNodePluginScores, nil
 }
 
 func (f *frameworkImpl) runScorePlugin(ctx context.Context, pl fwk.ScorePlugin, state fwk.CycleState, pod *v1.Pod, nodeInfo fwk.NodeInfo) (int64, *fwk.Status) {
@@ -1369,67 +1441,114 @@ func (f *frameworkImpl) runScoreExtension(ctx context.Context, pl fwk.ScorePlugi
 	return status
 }
 
-func (f *frameworkImpl) newPodScorePluginWrapper(ctx context.Context, pl fwk.ScorePlugin, state fwk.CycleState, pod *v1.Pod, nodes []fwk.NodeInfo) scorePluginWrapper[fwk.NodeScore] {
-	return scorePluginWrapper[fwk.NodeScore]{
-		score: func(nodeIndex int) (fwk.NodeScore, *fwk.Status) {
-			r, s := f.runScorePlugin(ctx, pl, state, pod, nodes[nodeIndex])
-			if !s.IsSuccess() {
-				return fwk.NodeScore{}, fwk.AsStatus(fmt.Errorf("running Score plugins: %w", s.AsError())).WithPlugin(pl.Name())
-			}
-			return fwk.NodeScore{
-				Name:  nodes[nodeIndex].Node().Name,
-				Score: r,
-			}, nil
-		},
-		normalizeScore: func(scores []fwk.NodeScore) *fwk.Status {
-			if pl.ScoreExtensions() == nil {
-				return nil
-			}
-			status := f.runScoreExtension(ctx, pl, state, pod, scores)
-			if !status.IsSuccess() {
-				return fwk.AsStatus(fmt.Errorf("running Normalize on Score plugins: %w", status.AsError())).WithPlugin(pl.Name())
-			}
-			return nil
-		},
-	}
-}
-
 // RunPlacementScorePlugins runs the set of configured scoring plugins.
 // It returns a list that stores scores from each plugin and total score for each Placement.
 // It also returns *Status, which is set to non-success if any of the plugins returns
 // a non-success status.
-func (f *frameworkImpl) RunPlacementScorePlugins(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placements []*fwk.PodGroupAssignments) (ps []fwk.PlacementPluginScores, status *fwk.Status) {
+func (f *frameworkImpl) RunPlacementScorePlugins(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, podGroupAssignments []*fwk.PodGroupAssignments) (ps []fwk.PlacementPluginScores, status *fwk.Status) {
 	startTime := time.Now()
 	defer func() {
 		metrics.FrameworkExtensionPointDuration.WithLabelValues(metrics.PlacementScore, status.Code().String(), f.profileName).Observe(metrics.SinceInSeconds(startTime))
 	}()
 
-	plugins := make([]scorePluginWrapper[fwk.PlacementScore], 0, len(f.placementScorePlugins))
+	allPlacementPluginScores := make([]fwk.PlacementPluginScores, len(podGroupAssignments))
+	numPlugins := len(f.placementScorePlugins)
+	plugins := make([]fwk.PlacementScorerPlugin, 0, numPlugins)
+	pluginToPlacementScores := make(map[string][]fwk.PlacementScore, numPlugins)
 	for _, pl := range f.placementScorePlugins {
-		plugins = append(plugins, f.newPlacementScorePluginWrapper(ctx, pl, state, podGroup, placements))
+		plugins = append(plugins, pl)
+		pluginToPlacementScores[pl.Name()] = make([]fwk.PlacementScore, len(podGroupAssignments))
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	errCh := parallelize.NewResultChannel[error]()
 
-	ps = make([]fwk.PlacementPluginScores, len(placements))
-	for i := range ps {
-		ps[i].Placement = placements[i].PlacementInfo
-		ps[i].Scores = make([]fwk.PluginScore, len(plugins))
-	}
-	status = runGenericScorePlugins(ctx, f.Parallelizer(), len(placements), plugins, func(placementIndex, pluginIndex int, s fwk.PlacementScore) *fwk.Status {
-		pl := f.placementScorePlugins[pluginIndex]
-		if s.Score > fwk.MaxNodeScore || s.Score < fwk.MinNodeScore {
-			return fwk.AsStatus(fmt.Errorf("plugin %q returns an invalid score %v, it should in the range of [%v, %v] after normalizing", pl.Name(), s.Score, fwk.MinNodeScore, fwk.MaxNodeScore))
+	if len(plugins) > 0 {
+		logger := klog.FromContext(ctx)
+		verboseLogs := logger.V(4).Enabled()
+		if verboseLogs {
+			logger = klog.LoggerWithName(logger, "PlacementScore")
 		}
-		weightedScore := int64(f.placementScorePluginWeight[pl.Name()]) * s.Score
-		ps[placementIndex].Scores[pluginIndex].Name = pl.Name()
-		ps[placementIndex].Scores[pluginIndex].Score = weightedScore
-		ps[placementIndex].TotalScore += weightedScore
-		return nil
-	}, metrics.PlacementScore)
-	if !status.IsSuccess() {
-		return nil, status
+		// Run ScorePlacement method for each placement in parallel.
+		f.Parallelizer().Until(ctx, len(podGroupAssignments), func(index int) {
+			pga := podGroupAssignments[index]
+			logger := logger
+			if verboseLogs {
+				logger = klog.LoggerWithValues(logger, "placement", pga.Placement, "ancestorPlacements", pga.AncestorPlacements)
+			}
+			for _, pl := range plugins {
+				ctx := ctx
+				if verboseLogs {
+					logger := klog.LoggerWithName(logger, pl.Name())
+					ctx = klog.NewContext(ctx, logger)
+				}
+				s, status := f.runPlacementScorePlugin(ctx, pl, state, podGroup, pga)
+				if !status.IsSuccess() {
+					err := fmt.Errorf("plugin %q failed with: %w", pl.Name(), status.AsError())
+					errCh.SendWithCancel(err, cancel)
+					return
+				}
+				pluginToPlacementScores[pl.Name()][index] = fwk.PlacementScore{
+					Placement: pga.PlacementInfo,
+					Score:     s,
+				}
+			}
+		}, metrics.PlacementScore)
+		if err := errCh.Receive(); err != nil {
+			return nil, fwk.AsStatus(fmt.Errorf("running PlacementScore plugins: %w", err))
+		}
 	}
 
-	return ps, nil
+	// Run NormalizePlacementScore method for each PlacementScorePlugin in parallel.
+	f.Parallelizer().Until(ctx, len(plugins), func(index int) {
+		pl := plugins[index]
+		if pl.PlacementScoreExtensions() == nil {
+			return
+		}
+		placementScoreList := pluginToPlacementScores[pl.Name()]
+		status := f.runPlacementScoreExtension(ctx, pl, state, podGroup, placementScoreList)
+		if !status.IsSuccess() {
+			err := fmt.Errorf("plugin %q failed with: %w", pl.Name(), status.AsError())
+			errCh.SendWithCancel(err, cancel)
+			return
+		}
+	}, metrics.PlacementScore)
+	if err := errCh.Receive(); err != nil {
+		return nil, fwk.AsStatus(fmt.Errorf("running NormalizePlacementScore on PlacementScore plugins: %w", err))
+	}
+
+	// Apply score weight for each PlacementScorePlugin in parallel,
+	// and then, build allPlacementPluginScores.
+	f.Parallelizer().Until(ctx, len(podGroupAssignments), func(index int) {
+		placementPluginScores := fwk.PlacementPluginScores{
+			Placement: podGroupAssignments[index].PlacementInfo,
+			Scores:    make([]fwk.PluginScore, len(plugins)),
+		}
+
+		for i, pl := range plugins {
+			weight := f.placementScorePluginWeight[pl.Name()]
+			placementScoreList := pluginToPlacementScores[pl.Name()]
+			score := placementScoreList[index].Score
+
+			if score > fwk.MaxNodeScore || score < fwk.MinNodeScore {
+				err := fmt.Errorf("plugin %q returns an invalid score %v, it should in the range of [%v, %v] after normalizing", pl.Name(), score, fwk.MinNodeScore, fwk.MaxNodeScore)
+				errCh.SendWithCancel(err, cancel)
+				return
+			}
+			weightedScore := score * int64(weight)
+			placementPluginScores.Scores[i] = fwk.PluginScore{
+				Name:  pl.Name(),
+				Score: weightedScore,
+			}
+			placementPluginScores.TotalScore += weightedScore
+		}
+		allPlacementPluginScores[index] = placementPluginScores
+	}, metrics.PlacementScore)
+	if err := errCh.Receive(); err != nil {
+		return nil, fwk.AsStatus(fmt.Errorf("applying score defaultWeights on PlacementScore plugins: %w", err))
+	}
+
+	return allPlacementPluginScores, nil
 }
 
 func (f *frameworkImpl) runPlacementScorePlugin(ctx context.Context, pl fwk.PlacementScorerPlugin, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placement *fwk.PodGroupAssignments) (int64, *fwk.Status) {
@@ -1450,93 +1569,6 @@ func (f *frameworkImpl) runPlacementScoreExtension(ctx context.Context, pl fwk.P
 	status := pl.PlacementScoreExtensions().NormalizePlacementScore(ctx, state, podGroup, placementScoreList)
 	f.metricsRecorder.ObservePluginDurationAsync(metrics.PlacementScoreExtensionNormalize, pl.Name(), status.Code().String(), metrics.SinceInSeconds(startTime))
 	return status
-}
-
-func (f *frameworkImpl) newPlacementScorePluginWrapper(ctx context.Context, pl fwk.PlacementScorerPlugin, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placements []*fwk.PodGroupAssignments) scorePluginWrapper[fwk.PlacementScore] {
-	return scorePluginWrapper[fwk.PlacementScore]{
-		score: func(placementIndex int) (fwk.PlacementScore, *fwk.Status) {
-			r, s := f.runPlacementScorePlugin(ctx, pl, state, podGroup, placements[placementIndex])
-			if !s.IsSuccess() {
-				return fwk.PlacementScore{}, fwk.AsStatus(fmt.Errorf("running PlacementScore plugins: %w", s.AsError())).WithPlugin(pl.Name())
-			}
-			return fwk.PlacementScore{
-				Placement: placements[placementIndex].PlacementInfo,
-				Score:     r,
-			}, nil
-		},
-		normalizeScore: func(scores []fwk.PlacementScore) *fwk.Status {
-			if pl.PlacementScoreExtensions() == nil {
-				return nil
-			}
-			status := f.runPlacementScoreExtension(ctx, pl, state, podGroup, scores)
-			if !status.IsSuccess() {
-				return fwk.AsStatus(fmt.Errorf("running Normalize on PlacementScore plugins: %w", status.AsError())).WithPlugin(pl.Name())
-			}
-			return nil
-		},
-	}
-}
-
-type scorePluginWrapper[T any] struct {
-	score          func(candidateIndex int) (T, *fwk.Status)
-	normalizeScore func(scores []T) *fwk.Status
-}
-
-func runGenericScorePlugins[T any](ctx context.Context, p fwk.Parallelizer, numCandidates int, plugins []scorePluginWrapper[T], resultConsumer func(candidateIndex, pluginIndex int, score T) *fwk.Status, operation string) *fwk.Status {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	statusCh := parallelize.NewResultChannel[*fwk.Status]()
-
-	if len(plugins) == 0 {
-		return nil
-	}
-
-	pluginCandidateScores := make([][]T, len(plugins))
-	for i := range len(plugins) {
-		pluginCandidateScores[i] = make([]T, numCandidates)
-	}
-
-	p.Until(ctx, numCandidates, func(candidateIndex int) {
-		for pluginIndex := range plugins {
-			score, status := plugins[pluginIndex].score(candidateIndex)
-			if !status.IsSuccess() {
-				statusCh.SendWithCancel(status, cancel)
-				return
-			}
-			pluginCandidateScores[pluginIndex][candidateIndex] = score
-		}
-	}, operation)
-
-	if status := statusCh.Receive(); status != nil {
-		return status
-	}
-
-	p.Until(ctx, len(plugins), func(pluginIndex int) {
-		status := plugins[pluginIndex].normalizeScore(pluginCandidateScores[pluginIndex])
-		if !status.IsSuccess() {
-			statusCh.SendWithCancel(status, cancel)
-			return
-		}
-	}, operation)
-
-	if status := statusCh.Receive(); status != nil {
-		return status
-	}
-
-	p.Until(ctx, numCandidates, func(candidateIndex int) {
-		for pluginIndex := range plugins {
-			status := resultConsumer(candidateIndex, pluginIndex, pluginCandidateScores[pluginIndex][candidateIndex])
-			if !status.IsSuccess() {
-				statusCh.SendWithCancel(status, cancel)
-				return
-			}
-		}
-	}, operation)
-
-	if status := statusCh.Receive(); status != nil {
-		return status
-	}
-	return nil
 }
 
 func (f *frameworkImpl) GetNodeHint(ctx context.Context, pod *v1.Pod, state fwk.CycleState, cycleCount int64) (hint string, signature fwk.PodSignature) {
