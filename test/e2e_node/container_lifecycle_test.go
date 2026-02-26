@@ -6965,11 +6965,9 @@ var _ = SIGDescribe(framework.WithSerial(), "Not Change Container Status", frame
 					},
 					Containers: []v1.Container{
 						{
-							Name:  "crasher",
-							Image: defaultImage,
-							// 30s ensures the container is still running after the 11s pre-restart
-							// sleep and kubelet restart complete, so we test the post-restart scenario.
-							Command: []string{"sh", "-c", "sleep 30 && exit 1"},
+							Name:    "crasher",
+							Image:   defaultImage,
+							Command: []string{"sleep", "infinity"},
 						},
 					},
 				},
@@ -7005,7 +7003,10 @@ var _ = SIGDescribe(framework.WithSerial(), "Not Change Container Status", frame
 				return kubeletHealthCheck(kubeletHealthCheckURL)
 			}, f.Timeouts.PodStart, f.Timeouts.Poll).Should(gomega.BeTrueBecause("kubelet should be started"))
 
-			ginkgo.By("Waiting for the container to crash")
+			ginkgo.By("Killing the crasher container")
+			e2epod.ExecCommandInContainerWithFullOutput(f, pod.Name, "crasher", "kill", "1")
+
+			ginkgo.By("Waiting for the container to terminate")
 			err = e2epod.WaitForPodCondition(ctx, f.ClientSet, pod.Namespace, pod.Name, "ContainerTerminated", f.Timeouts.PodStart,
 				func(p *v1.Pod) (bool, error) {
 					if len(p.Status.ContainerStatuses) == 0 {
@@ -7018,7 +7019,7 @@ var _ = SIGDescribe(framework.WithSerial(), "Not Change Container Status", frame
 					}
 					return false, nil
 				})
-			framework.ExpectNoError(err, "container should crash after 30 seconds")
+			framework.ExpectNoError(err, "container should terminate after kill")
 
 			ginkgo.By("Waiting for the container to be restarted")
 			err = e2epod.WaitForPodCondition(ctx, f.ClientSet, pod.Namespace, pod.Name, "ContainerRestarted", f.Timeouts.PodStart,
@@ -7033,7 +7034,7 @@ var _ = SIGDescribe(framework.WithSerial(), "Not Change Container Status", frame
 					}
 					return false, nil
 				})
-			framework.ExpectNoError(err, "container should be restarted after crashing")
+			framework.ExpectNoError(err, "container should be restarted after being killed")
 
 			ginkgo.By("Verifying sidecar is still running")
 			p, err := client.Get(ctx, pod.Name, metav1.GetOptions{})
