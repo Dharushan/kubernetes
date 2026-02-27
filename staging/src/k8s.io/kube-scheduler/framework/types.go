@@ -679,11 +679,11 @@ type PlacementInfo struct {
 }
 
 // PodGroupAssignments holds the temporary assignments of pods in a pod group to nodes for a placement.
-// Can be used in the workload scheduling cycle to assume / nominate the pods once the best placement is found.
+// Can be used in the pod group scheduling cycle to determine the best placement for a pod group.
 type PodGroupAssignments struct {
 	*PlacementInfo
 	// ProposedAssignments maps pods to the nodes (by name) that were determined for a given placement
-	// during the workload scheduling cycle.
+	// during the pod group scheduling cycle.
 	// The pods are guaranteed to also be present in the PodGroupInfo.
 	ProposedAssignments map[*v1.Pod]string
 }

@@ -437,7 +437,7 @@ func NewFramework(ctx context.Context, r Registry, profile *config.KubeScheduler
 
 	podScoreWeights, err := getValidScoreWeights[fwk.ScorePlugin](f, append(profile.Plugins.Score.Enabled, profile.Plugins.MultiPoint.Enabled...))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("score plugins: %w", err)
 	}
 	f.scorePluginWeight = podScoreWeights
 
@@ -553,6 +553,7 @@ func (f *frameworkImpl) Close() error {
 
 // getValidScoreWeights makes sure that, between MultiPoint-Score plugin weights and individual Score
 // plugin weights there is not an overflow of MaxTotalScore.
+// T is the type of the plugin for which it's valid to define weight, such as Score or PlacementScore.
 func getValidScoreWeights[T any](f *frameworkImpl, plugins []config.Plugin) (map[string]int, error) {
 	weights := make(map[string]int)
 	var totalPriority int64
@@ -1445,7 +1446,7 @@ func (f *frameworkImpl) runScoreExtension(ctx context.Context, pl fwk.ScorePlugi
 // It returns a list that stores scores from each plugin and total score for each Placement.
 // It also returns *Status, which is set to non-success if any of the plugins returns
 // a non-success status.
-func (f *frameworkImpl) RunPlacementScorePlugins(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, podGroupAssignments []*fwk.PodGroupAssignments) (ps []fwk.PlacementPluginScores, status *fwk.Status) {
+func (f *frameworkImpl) RunPlacementScorePlugins(ctx context.Context, state fwk.PodGroupCycleState, podGroupInfo fwk.PodGroupInfo, podGroupAssignments []*fwk.PodGroupAssignments) (ps []fwk.PlacementPluginScores, status *fwk.Status) {
 	startTime := time.Now()
 	defer func() {
 		metrics.FrameworkExtensionPointDuration.WithLabelValues(metrics.PlacementScore, status.Code().String(), f.profileName).Observe(metrics.SinceInSeconds(startTime))
@@ -1482,7 +1483,7 @@ func (f *frameworkImpl) RunPlacementScorePlugins(ctx context.Context, state fwk.
 					logger := klog.LoggerWithName(logger, pl.Name())
 					ctx = klog.NewContext(ctx, logger)
 				}
-				s, status := f.runPlacementScorePlugin(ctx, pl, state, podGroup, pga)
+				s, status := f.runPlacementScorePlugin(ctx, pl, state, podGroupInfo, pga)
 				if !status.IsSuccess() {
 					err := fmt.Errorf("plugin %q failed with: %w", pl.Name(), status.AsError())
 					errCh.SendWithCancel(err, cancel)
@@ -1506,7 +1507,7 @@ func (f *frameworkImpl) RunPlacementScorePlugins(ctx context.Context, state fwk.
 			return
 		}
 		placementScoreList := pluginToPlacementScores[pl.Name()]
-		status := f.runPlacementScoreExtension(ctx, pl, state, podGroup, placementScoreList)
+		status := f.runPlacementScoreExtension(ctx, pl, state, podGroupInfo, placementScoreList)
 		if !status.IsSuccess() {
 			err := fmt.Errorf("plugin %q failed with: %w", pl.Name(), status.AsError())
 			errCh.SendWithCancel(err, cancel)

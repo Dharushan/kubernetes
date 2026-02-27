@@ -614,7 +614,7 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 				PreBind:        config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 				Bind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 				PostBind:       config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin, Weight: 5}}},
 			},
 		},
 		{
@@ -3484,7 +3484,7 @@ func TestRecordingMetrics(t *testing.T) {
 			wantStatus:         fwk.Wait,
 		},
 		{
-			name: "PlacementScore - Success",
+			name: "PlacementScore - Error",
 			action: func(ctx context.Context, f framework.Framework) {
 				f.RunPlacementScorePlugins(ctx, state, nil, []*fwk.PodGroupAssignments{{PlacementInfo: &fwk.PlacementInfo{}}})
 			},
