@@ -86,6 +86,7 @@ func validatePodGroupSpec(spec *scheduling.PodGroupSpec, fldPath *field.Path) fi
 		allErrs = append(allErrs, validatePodGroupTemplateRef(spec.PodGroupTemplateRef, fldPath.Child("podGroupTemplateRef"))...)
 	}
 	allErrs = append(allErrs, validatePodGroupSchedulingPolicy(&spec.SchedulingPolicy, fldPath.Child("schedulingPolicy"))...)
+	allErrs = append(allErrs, validatePriorityClassName(spec.PriorityClassName, fldPath.Child("priorityClassName"))...)
 	return allErrs
 }
 
@@ -128,6 +129,7 @@ func validatePodGroupSpecUpdate(spec, oldSpec *scheduling.PodGroupSpec, fldPath 
 		allErrs = append(allErrs, field.Required(fldPath.Child("podGroupTemplateRef"), "").MarkCoveredByDeclarative())
 	}
 	allErrs = append(allErrs, apivalidation.ValidateImmutableField(spec.SchedulingPolicy, oldSpec.SchedulingPolicy, fldPath.Child("schedulingPolicy")).WithOrigin("immutable").MarkCoveredByDeclarative()...)
+	allErrs = append(allErrs, apivalidation.ValidateImmutableField(spec.PriorityClassName, oldSpec.PriorityClassName, fldPath.Child("priorityClassName")).WithOrigin("immutable").MarkCoveredByDeclarative()...)
 	return allErrs
 }
 
@@ -188,6 +190,16 @@ func validateControllerRef(ref *scheduling.TypedLocalObjectReference, fldPath *f
 	return allErrs
 }
 
+func validatePriorityClassName(priorityClassName *string, fldPath *field.Path) field.ErrorList {
+	var allErrs field.ErrorList
+	if priorityClassName != nil && len(*priorityClassName) > 0 {
+		for _, msg := range validation.IsDNS1123Subdomain(*priorityClassName) {
+			allErrs = append(allErrs, field.Invalid(fldPath, *priorityClassName, msg))
+		}
+	}
+	return allErrs
+}
+
 func validatePodGroupTemplate(podGroupTemplate *scheduling.PodGroupTemplate, fldPath *field.Path, existingPodGroupTemplates sets.Set[string]) field.ErrorList {
 	var allErrs field.ErrorList
 	// To match the declarative validation behavior, we return Required for empty string.
@@ -207,6 +219,7 @@ func validatePodGroupTemplate(podGroupTemplate *scheduling.PodGroupTemplate, fld
 		existingPodGroupTemplates.Insert(podGroupTemplate.Name)
 	}
 	allErrs = append(allErrs, validatePodGroupSchedulingPolicy(&podGroupTemplate.SchedulingPolicy, fldPath.Child("schedulingPolicy"))...)
+	allErrs = append(allErrs, validatePriorityClassName(podGroupTemplate.PriorityClassName, fldPath.Child("priorityClassName"))...)
 	return allErrs
 }
 

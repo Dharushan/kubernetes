@@ -125,6 +125,25 @@ type PodGroupTemplate struct {
 	//
 	// +required
 	SchedulingPolicy PodGroupSchedulingPolicy `json:"schedulingPolicy" protobuf:"bytes,2,opt,name=schedulingPolicy"`
+
+	// PriorityClassName references a PriorityClass.
+	// If no priority class is specified, but a global default priority class exists, it will default to that class.
+	// Otherwise, the pod group's priority will be zero.
+	// This field is immutable.
+	//
+	// +optional
+	// +k8s:alpha(since:"1.36")=+k8s:optional
+	PriorityClassName *string `json:"priorityClassName,omitempty" protobuf:"bytes,3,opt,name=priorityClassName"`
+
+	// Priority reflects the priority of the pod group.
+	// The higher the value, the higher the priority.
+	// It is populated from PriorityClass.
+	// It cannot be set directly by end user.
+	// This field is immutable.
+	//
+	// +optional
+	// +k8s:alpha(since:"1.36")=+k8s:optional
+	Priority *int32 `json:"priority,omitempty" protobuf:"varint,4,opt,name=priority"`
 }
 
 // PodGroupSchedulingPolicy defines the scheduling configuration for a PodGroup.
@@ -230,6 +249,23 @@ type PodGroupSpec struct {
 	// +required
 	// +k8s:alpha(since:"1.36")=+k8s:immutable
 	SchedulingPolicy PodGroupSchedulingPolicy `json:"schedulingPolicy" protobuf:"bytes,2,opt,name=schedulingPolicy"`
+
+	// PriorityClassName references a PriorityClass.
+	// It is copied from the PodGroupTemplate on PodGroup creation.
+	// This field is immutable.
+	//
+	// +optional
+	// +k8s:alpha(since:"1.36")=+k8s:optional
+	PriorityClassName *string `json:"priorityClassName,omitempty" protobuf:"bytes,3,opt,name=priorityClassName"`
+
+	// Priority reflects the priority of the pod group.
+	// It is copied from the PodGroupTemplate on PodGroup creation.
+	// The higher the value, the higher the priority.
+	// This field is immutable.
+	//
+	// +optional
+	// +k8s:alpha(since:"1.36")=+k8s:optional
+	Priority *int32 `json:"priority,omitempty" protobuf:"varint,4,opt,name=priority"`
 }
 
 // PodGroupStatus represents information about the status of a pod group.

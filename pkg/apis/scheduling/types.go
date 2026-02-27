@@ -178,6 +178,23 @@ type PodGroupTemplate struct {
 	//
 	// +required
 	SchedulingPolicy PodGroupSchedulingPolicy
+
+	// PriorityClassName references a PriorityClass.
+	// If no priority class is specified, but a global default priority class exists, it will default to that class.
+	// Otherwise, the pod group's priority will be zero.
+	// This field is immutable.
+	//
+	// +optional
+	PriorityClassName *string
+
+	// Priority reflects the priority of the pod group.
+	// The higher the value, the higher the priority.
+	// It is populated from PriorityClass.
+	// It cannot be set directly by end user.
+	// This field is immutable.
+	//
+	// +optional
+	Priority *int32
 }
 
 // PodGroupSchedulingPolicy defines the scheduling configuration for a PodGroup.
@@ -272,6 +289,21 @@ type PodGroupSpec struct {
 	//
 	// +required
 	SchedulingPolicy PodGroupSchedulingPolicy
+
+	// PriorityClassName references a PriorityClass.
+	// It is copied from the PodGroupTemplate on PodGroup creation.
+	// This field is immutable.
+	//
+	// +optional
+	PriorityClassName *string
+
+	// Priority reflects the priority of the pod group.
+	// It is copied from the PodGroupTemplate on PodGroup creation.
+	// The higher the value, the higher the priority.
+	// This field is immutable.
+	//
+	// +optional
+	Priority *int32
 }
 
 // PodGroupStatus represents information about the status of a pod group.
