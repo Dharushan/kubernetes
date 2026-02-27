@@ -3416,8 +3416,9 @@ func TestRecordingMetrics(t *testing.T) {
 		{
 			name: "PlacementGenerate - Success",
 			action: func(ctx context.Context, f framework.Framework) {
-				f.RunPlacementGeneratorPlugins(ctx, state, nil, []*fwk.PlacementInfo{{}})
+				f.RunPlacementGeneratorPlugins(ctx, state, nil, []fwk.NodeInfo{framework.NewNodeInfo()})
 			},
+			inject:             injectedResult{GeneratePlacementsResult: []*fwk.Placement{{}}},
 			wantExtensionPoint: "PlacementGenerate",
 			wantStatus:         fwk.Success,
 		},
@@ -3483,7 +3484,7 @@ func TestRecordingMetrics(t *testing.T) {
 		{
 			name: "PlacementGenerate - Error",
 			action: func(ctx context.Context, f framework.Framework) {
-				f.RunPlacementGeneratorPlugins(ctx, state, nil, []*fwk.PlacementInfo{{}})
+				f.RunPlacementGeneratorPlugins(ctx, state, nil, []fwk.NodeInfo{framework.NewNodeInfo()})
 			},
 			inject:             injectedResult{GeneratePlacementsStatus: int(fwk.Error)},
 			wantExtensionPoint: "PlacementGenerate",
@@ -4012,16 +4013,19 @@ func BuildNodeInfos(nodes []*v1.Node) []fwk.NodeInfo {
 	return res
 }
 
-type simplifiedGeneratorPlugin struct {
-	assertState func(t *testing.T, parentPlacement []*fwk.PlacementInfo)
-	selectors   []*v1.NodeSelector
-	status      *fwk.Status
+type placementGeneratorPluginData struct {
+	wantNodes     []string
+	wantAncestors []string
+	placements    []string
+	status        *fwk.Status
 }
 
 type testPlacementGeneratorPlugin struct {
-	simplifiedGeneratorPlugin
-	parents []*fwk.PlacementInfo
-	name    string
+	name         string
+	t            *testing.T
+	placementMap map[string]fwk.Placement
+	reverseMap   map[fwk.Placement]string
+	pluginData   map[string]placementGeneratorPluginData
 }
 
 func (p *testPlacementGeneratorPlugin) Name() string {
@@ -4029,397 +4033,330 @@ func (p *testPlacementGeneratorPlugin) Name() string {
 }
 
 func (p *testPlacementGeneratorPlugin) GeneratePlacements(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, parentPlacement *fwk.PlacementInfo) (*fwk.GeneratePlacementsResult, *fwk.Status) {
-	p.parents = append(p.parents, parentPlacement)
+	parentPlacementName, ok := p.reverseMap[parentPlacement.Placement]
+	if !ok {
+		p.t.Fatalf("Parent placement provided to plugin %s not found", p.name)
+	}
+	pluginData, ok := p.pluginData[parentPlacementName]
+	if !ok {
+		p.t.Fatalf("Parent placement %s is not mapped for plugin %s", parentPlacementName, p.name)
+	}
+	parentPlacementNodeNames := make([]string, len(parentPlacement.PlacementNodes))
+	for i, node := range parentPlacement.PlacementNodes {
+		parentPlacementNodeNames[i] = node.Node().Name
+	}
+	parentPlacementAncestors := make([]string, len(parentPlacement.AncestorPlacements))
+	for i, placement := range parentPlacement.AncestorPlacements {
+		parentPlacementAncestors[i] = p.reverseMap[*placement]
+	}
 
-	if p.selectors != nil {
-		placements := make([]*fwk.Placement, len(p.selectors))
-		for i := range p.selectors {
-			placements[i] = &fwk.Placement{
-				NodeSelector: p.selectors[i],
-			}
+	if diff := cmp.Diff(pluginData.wantNodes, parentPlacementNodeNames); diff != "" {
+		p.t.Errorf("Unexpected parent placement nodes for plugin %s and parent placement %s (-want,+got):\n%s", p.name, parentPlacementName, diff)
+	}
+
+	if diff := cmp.Diff(pluginData.wantAncestors, parentPlacementAncestors); diff != "" {
+		p.t.Errorf("Unexpected parent placement ancestors for plugin %s and parent placement %s (-want,+got):\n%s", p.name, parentPlacementName, diff)
+	}
+
+	childPlacements := make([]*fwk.Placement, len(pluginData.placements))
+	for i, placementName := range pluginData.placements {
+		childPlacement, ok := p.placementMap[placementName]
+		if !ok {
+			p.t.Fatalf("Child placement %s not found", placementName)
 		}
-		return &fwk.GeneratePlacementsResult{Placements: placements}, p.status
+		childPlacements[i] = &childPlacement
 	}
-	return &fwk.GeneratePlacementsResult{Placements: []*fwk.Placement{{NodeSelector: nil}}}, p.status
-}
-
-func (p *testPlacementGeneratorPlugin) assertState(t *testing.T) {
-	if p.simplifiedGeneratorPlugin.assertState != nil {
-		p.simplifiedGeneratorPlugin.assertState(t, p.parents)
-	}
+	return &fwk.GeneratePlacementsResult{Placements: childPlacements}, pluginData.status
 }
 
 func TestRunPlacementGeneratorPlugins(t *testing.T) {
-	// This plugin will simply return the parent placements without any modification
-	forwardingPlugin := simplifiedGeneratorPlugin{}
+	type placementData struct {
+		nodes         []string
+		placementPath []string
+	}
 
-	tests := []struct {
-		name              string
-		plugins           []simplifiedGeneratorPlugin
-		nodes             []*v1.Node
-		initialPlacements [][]string
-		wantPlacements    [][]string
-		wantStatusCode    fwk.Code
+	tests := map[string]struct {
+		nodes          []*v1.Node
+		placements     map[string]fwk.Placement
+		plugins        []map[string]placementGeneratorPluginData
+		wantPlacements []placementData
+		wantStatusCode fwk.Code
 	}{
-		{
-			name:    "Returns initial parents if no plugins provided",
-			plugins: []simplifiedGeneratorPlugin{},
+		"When no plugins provided, returns initial placements": {
 			nodes: []*v1.Node{
 				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
 				st.MakeNode().Name("node2").Label("k1", "v1").Obj(),
 				st.MakeNode().Name("node3").Label("k1", "v2").Obj(),
 			},
-			initialPlacements: [][]string{
-				{"node1", "node2", "node3"},
+			placements: map[string]fwk.Placement{
+				"initial": {},
 			},
-			wantPlacements: [][]string{
-				{"node1", "node2", "node3"},
+			plugins: []map[string]placementGeneratorPluginData{},
+			wantPlacements: []placementData{
+				{
+					nodes:         []string{"node1", "node2", "node3"},
+					placementPath: []string{"initial"},
+				},
 			},
 			wantStatusCode: fwk.Success,
 		},
-		{
-			name: "Does not run plugins if no parents provided",
-			plugins: []simplifiedGeneratorPlugin{
-				{
-					assertState: func(t *testing.T, parentPlacements []*fwk.PlacementInfo) {
-						if len(parentPlacements) != 0 {
-							t.Fatal("Unexpected call to plugin")
-						}
-					},
-				},
-			},
-			nodes: []*v1.Node{
-				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
-				st.MakeNode().Name("node2").Label("k1", "v1").Obj(),
-				st.MakeNode().Name("node3").Label("k1", "v2").Obj(),
-			},
-			initialPlacements: [][]string{},
-			wantPlacements:    [][]string{},
-			wantStatusCode:    fwk.Success,
-		},
-		{
-			name: "Calls plugins with placements generated by previous plugins",
-			plugins: []simplifiedGeneratorPlugin{
-				{
-					assertState: func(t *testing.T, parentPlacements []*fwk.PlacementInfo) {
-						if len(parentPlacements) != 1 {
-							t.Fatalf("Expected 1 initial parent placement, got %d", len(parentPlacements))
-						}
-					},
-					selectors: []*v1.NodeSelector{
-						makeNodeSelector(map[string]string{"k1": "v1"}),
-						makeNodeSelector(map[string]string{"k1": "v2"}),
-					},
-				},
-				{
-					assertState: func(t *testing.T, parentPlacements []*fwk.PlacementInfo) {
-						if len(parentPlacements) != 2 {
-							t.Fatalf("Expected 2 parent placements from the previous plugin, got %d", len(parentPlacements))
-						}
-					},
-				},
-			},
-			nodes: []*v1.Node{
-				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
-				st.MakeNode().Name("node2").Label("k1", "v1").Obj(),
-				st.MakeNode().Name("node3").Label("k1", "v2").Obj(),
-			},
-			initialPlacements: [][]string{
-				{"node1", "node2", "node3"},
-			},
-			wantPlacements: [][]string{
-				{"node1", "node2"}, {"node3"},
-			},
-			wantStatusCode: fwk.Success,
-		},
-		{
-			name: "Does not call plugins with placements that don't match any nodes",
-			plugins: []simplifiedGeneratorPlugin{
-				{
-					selectors: []*v1.NodeSelector{
-						makeNodeSelector(map[string]string{"k1": "v1"}),
-					},
-				},
-				{
-					assertState: func(t *testing.T, parentPlacements []*fwk.PlacementInfo) {
-						if len(parentPlacements) != 1 {
-							t.Fatalf("Expected 1 parent placement from the previous plugin, got %d", len(parentPlacements))
-						}
-					},
-				},
-			},
-			nodes: []*v1.Node{
-				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
-				st.MakeNode().Name("node2").Label("k1", "v1").Obj(),
-				st.MakeNode().Name("node3").Label("k1", "v2").Obj(),
-			},
-			initialPlacements: [][]string{
-				{"node1", "node2", "node3"},
-			},
-			wantPlacements: [][]string{
-				{"node1", "node2"},
-			},
-			wantStatusCode: fwk.Success,
-		},
-		{
-			name: "Only matches selectors against placements from previous plugins",
-			plugins: []simplifiedGeneratorPlugin{
-				{
-					selectors: []*v1.NodeSelector{
-						makeNodeSelector(map[string]string{"k1": "v1"}),
-					},
-				},
-				{
-					selectors: []*v1.NodeSelector{
-						// In isolation this matches node1 and node3,
-						// but the previous plugin placements don't match node3.
-						// Therefore the resultint placement only contains node1
-						makeNodeSelector(map[string]string{"k2": "v1"}),
-					},
-				},
-			},
-			nodes: []*v1.Node{
-				st.MakeNode().Name("node1").Label("k1", "v1").Label("k2", "v1").Obj(),
-				st.MakeNode().Name("node2").Label("k1", "v1").Obj(),
-				st.MakeNode().Name("node3").Label("k1", "v2").Label("k2", "v1").Obj(),
-			},
-			initialPlacements: [][]string{
-				{"node1", "node2", "node3"},
-			},
-			wantPlacements: [][]string{
-				{"node1"},
-			},
-			wantStatusCode: fwk.Success,
-		},
-		{
-			name: "Stops when one plugin fails",
-			plugins: []simplifiedGeneratorPlugin{
-				forwardingPlugin,
-				{
-					status: fwk.NewStatus(fwk.Unschedulable, "failure"),
-				},
-				{
-					assertState: func(t *testing.T, parentPlacements []*fwk.PlacementInfo) {
-						if len(parentPlacements) != 0 {
-							t.Fatal("Unexpected call to plugin")
-						}
-					},
-				},
-			},
-			nodes: []*v1.Node{
-				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
-				st.MakeNode().Name("node2").Label("k1", "v1").Obj(),
-				st.MakeNode().Name("node3").Label("k1", "v2").Obj(),
-			},
-			initialPlacements: [][]string{
-				{"node1", "node2", "node3"},
+		"When no placements provided, plugins are not run": {
+			nodes: []*v1.Node{},
+			plugins: []map[string]placementGeneratorPluginData{
+				{},
 			},
 			wantStatusCode: fwk.Unschedulable,
 		},
-		{
-			name: "Returns empty array when one plugin returns empty array",
-			plugins: []simplifiedGeneratorPlugin{
-				forwardingPlugin,
-				{
-					selectors: make([]*v1.NodeSelector, 0),
-				},
-				{
-					assertState: func(t *testing.T, parentPlacements []*fwk.PlacementInfo) {
-						if len(parentPlacements) != 0 {
-							t.Fatal("Unexpected call to plugin")
-						}
-					},
-				},
-			},
+		"Chains plugins": {
 			nodes: []*v1.Node{
 				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
-				st.MakeNode().Name("node2").Label("k1", "v1").Obj(),
-				st.MakeNode().Name("node3").Label("k1", "v2").Obj(),
-			},
-			initialPlacements: [][]string{
-				{"node1", "node2", "node3"},
-			},
-			wantPlacements: [][]string{},
-			wantStatusCode: fwk.Success,
-		},
-		{
-			name: "Matches all nodes with nil selector",
-			plugins: []simplifiedGeneratorPlugin{
-				{
-					selectors: []*v1.NodeSelector{nil},
-				},
-				{
-					assertState: func(t *testing.T, parentPlacements []*fwk.PlacementInfo) {
-						if len(parentPlacements) != 1 {
-							t.Fatalf("Expected 1 parent placements from the previous plugin, got %d", len(parentPlacements))
-						}
-					},
-				},
-			},
-			nodes: []*v1.Node{
-				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
-				st.MakeNode().Name("node2").Label("k1", "v1").Obj(),
-				st.MakeNode().Name("node3").Label("k1", "v2").Obj(),
-			},
-			initialPlacements: [][]string{
-				{"node1", "node2", "node3"},
-			},
-			wantPlacements: [][]string{
-				{"node1", "node2", "node3"},
-			},
-			wantStatusCode: fwk.Success,
-		},
-		{
-			name: "Merges multiple selector expressions",
-			plugins: []simplifiedGeneratorPlugin{
-				{
-					selectors: []*v1.NodeSelector{
-						makeNodeSelector(map[string]string{"k1": "v1"}),
-						makeNodeSelector(map[string]string{"k1": "v2"}),
-					},
-				},
-				{
-					// Merged with the previous selector the resulting placements should be:
-					// - k1:v1 AND k2:v1
-					// - k1:v2 AND k2:v1
-					selectors: []*v1.NodeSelector{
-						makeNodeSelector(map[string]string{"k2": "v1"}),
-					},
-				},
-			},
-			nodes: []*v1.Node{
-				st.MakeNode().Name("node1").Label("k1", "v1").Label("k2", "v1").Obj(),
-				st.MakeNode().Name("node2").Label("k1", "v1").Obj(),
+				st.MakeNode().Name("node2").Label("k1", "v1").Label("k2", "v1").Obj(),
 				st.MakeNode().Name("node3").Label("k1", "v2").Label("k2", "v1").Obj(),
 			},
-			initialPlacements: [][]string{
-				{"node1", "node2", "node3"},
+			placements: map[string]fwk.Placement{
+				"initial": {},
+				"k1:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v1"})},
+				"k1:v2":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
+				"k2:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k2": "v1"})},
 			},
-			wantPlacements: [][]string{
-				{"node1"}, {"node3"},
+			plugins: []map[string]placementGeneratorPluginData{
+				{
+					"initial": placementGeneratorPluginData{
+						wantNodes:     []string{"node1", "node2", "node3"},
+						wantAncestors: []string{},
+						placements:    []string{"k1:v1", "k1:v2"},
+					},
+				},
+				{
+					"k1:v1": placementGeneratorPluginData{
+						wantNodes:     []string{"node1", "node2"},
+						wantAncestors: []string{"initial"},
+						placements:    []string{"k2:v1"},
+					},
+					"k1:v2": placementGeneratorPluginData{
+						wantNodes:     []string{"node3"},
+						wantAncestors: []string{"initial"},
+						placements:    []string{"k2:v1"},
+					},
+				},
+			},
+			wantPlacements: []placementData{
+				{
+					nodes:         []string{"node2"},
+					placementPath: []string{"initial", "k1:v1", "k2:v1"},
+				},
+				{
+					nodes:         []string{"node3"},
+					placementPath: []string{"initial", "k1:v2", "k2:v1"},
+				},
 			},
 			wantStatusCode: fwk.Success,
 		},
-		{
-			name: "Merges multiple selector terms",
-			plugins: []simplifiedGeneratorPlugin{
-				{
-					selectors: []*v1.NodeSelector{
-						makeNodeSelector(map[string]string{"k1": "v1"}, map[string]string{"k1": "v2"}),
-						makeNodeSelector(map[string]string{"k1": "v3"}),
-					},
-				},
-				{
-					selectors: []*v1.NodeSelector{
-						// Merged with the previous selector the resulting placements should be:
-						// - (k1:v1 AND k2:v1) OR (k1:v2 AND k2:v1)
-						// - k1:v3 AND k2:v1
-						// - (k1:v1 AND k2:v2) OR (k1:v2 AND k2:v2)
-						// - k1:v3 AND k2:v2
-						makeNodeSelector(map[string]string{"k2": "v1"}),
-						makeNodeSelector(map[string]string{"k2": "v2"}),
-					},
-				},
-			},
-			nodes: []*v1.Node{
-				st.MakeNode().Name("node1").Label("k1", "v1").Label("k2", "v1").Obj(),
-				st.MakeNode().Name("node2").Label("k1", "v1").Label("k2", "v2").Obj(),
-				st.MakeNode().Name("node3").Label("k1", "v2").Label("k2", "v1").Obj(),
-				st.MakeNode().Name("node4").Label("k1", "v2").Label("k2", "v2").Obj(),
-				st.MakeNode().Name("node5").Label("k1", "v3").Label("k2", "v1").Obj(),
-				st.MakeNode().Name("node6").Label("k1", "v3").Label("k2", "v3").Obj(),
-			},
-			initialPlacements: [][]string{
-				{"node1", "node2", "node3", "node4", "node5", "node6"},
-			},
-			wantPlacements: [][]string{
-				{"node1", "node3"}, {"node2", "node4"}, {"node5"},
-			},
-			wantStatusCode: fwk.Success,
-		},
-		{
-			name: "Handles plugins returning same selectors as their parents",
-			plugins: []simplifiedGeneratorPlugin{
-				{
-					selectors: []*v1.NodeSelector{
-						makeNodeSelector(map[string]string{"k1": "v1"}),
-						makeNodeSelector(map[string]string{"k1": "v2"}),
-					},
-				},
-				forwardingPlugin,
-			},
+		"Matches all nodes for nil selector": {
 			nodes: []*v1.Node{
 				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
-				st.MakeNode().Name("node2").Label("k1", "v1").Obj(),
+				st.MakeNode().Name("node2").Label("k1", "v1").Label("k2", "v1").Obj(),
 				st.MakeNode().Name("node3").Label("k1", "v2").Obj(),
 			},
-			initialPlacements: [][]string{
-				{"node1", "node2", "node3"},
+			placements: map[string]fwk.Placement{
+				"matchAll": {NodeSelector: nil},
+				"k1:v1":    {NodeSelector: makeNodeSelector(map[string]string{"k1": "v1"})},
+				"k1:v2":    {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
+				"k2:v1":    {NodeSelector: makeNodeSelector(map[string]string{"k2": "v1"})},
 			},
-			wantPlacements: [][]string{
-				{"node1", "node2"}, {"node3"},
+			plugins: []map[string]placementGeneratorPluginData{
+				{
+					"matchAll": placementGeneratorPluginData{
+						wantNodes:     []string{"node1", "node2", "node3"},
+						wantAncestors: []string{},
+						placements:    []string{"k1:v1", "matchAll"},
+					},
+				},
+				{
+					"k1:v1": placementGeneratorPluginData{
+						wantNodes:     []string{"node1", "node2"},
+						wantAncestors: []string{"matchAll"},
+						placements:    []string{"k2:v1"},
+					},
+					"matchAll": placementGeneratorPluginData{
+						wantNodes:     []string{"node1", "node2", "node3"},
+						wantAncestors: []string{"matchAll"},
+						placements:    []string{"k2:v1"},
+					},
+				},
+			},
+			wantPlacements: []placementData{
+				{
+					nodes:         []string{"node2"},
+					placementPath: []string{"matchAll", "k1:v1", "k2:v1"},
+				},
+				{
+					nodes:         []string{"node2"},
+					placementPath: []string{"matchAll", "matchAll", "k2:v1"},
+				},
 			},
 			wantStatusCode: fwk.Success,
+		},
+		"Filters out placements that resolve to zero nodes": {
+			nodes: []*v1.Node{
+				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
+				st.MakeNode().Name("node2").Label("k1", "v1").Label("k2", "v1").Obj(),
+				st.MakeNode().Name("node3").Label("k1", "v3").Obj(),
+			},
+			placements: map[string]fwk.Placement{
+				"initial": {},
+				"k1:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v1"})},
+				"k1:v2":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
+				"k2:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k2": "v1"})},
+			},
+			plugins: []map[string]placementGeneratorPluginData{
+				{
+					"initial": placementGeneratorPluginData{
+						wantNodes:     []string{"node1", "node2", "node3"},
+						wantAncestors: []string{},
+						placements:    []string{"k1:v1", "k1:v2"},
+					},
+				},
+				{
+					"k1:v1": placementGeneratorPluginData{
+						wantNodes:     []string{"node1", "node2"},
+						wantAncestors: []string{"initial"},
+						placements:    []string{"k2:v1"},
+					},
+				},
+			},
+			wantPlacements: []placementData{
+				{
+					nodes:         []string{"node2"},
+					placementPath: []string{"initial", "k1:v1", "k2:v1"},
+				},
+			},
+			wantStatusCode: fwk.Success,
+		},
+		"Stops when one plugin fails": {
+			nodes: []*v1.Node{
+				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
+				st.MakeNode().Name("node2").Label("k1", "v1").Label("k2", "v1").Obj(),
+				st.MakeNode().Name("node3").Label("k1", "v2").Obj(),
+			},
+			placements: map[string]fwk.Placement{
+				"initial": {},
+				"k1:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v1"})},
+				"k1:v2":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
+			},
+			plugins: []map[string]placementGeneratorPluginData{
+				{
+					"initial": placementGeneratorPluginData{
+						wantNodes:     []string{"node1", "node2", "node3"},
+						wantAncestors: []string{},
+						placements:    []string{"k1:v1", "k1:v2"},
+					},
+				},
+				{
+					"k1:v1": placementGeneratorPluginData{
+						wantNodes:     []string{"node1", "node2"},
+						wantAncestors: []string{"initial"},
+						status:        fwk.NewStatus(fwk.Error, "error for test"),
+					},
+				},
+			},
+			wantStatusCode: fwk.Error,
+		},
+		"Stops when all placements resolve to zero nodes": {
+			nodes: []*v1.Node{
+				st.MakeNode().Name("node1").Label("k1", "v3").Obj(),
+				st.MakeNode().Name("node2").Label("k1", "v3").Label("k2", "v1").Obj(),
+				st.MakeNode().Name("node3").Label("k1", "v4").Obj(),
+			},
+			placements: map[string]fwk.Placement{
+				"initial": {},
+				"k1:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v1"})},
+				"k1:v2":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
+				"k2:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
+			},
+			plugins: []map[string]placementGeneratorPluginData{
+				{
+					"initial": placementGeneratorPluginData{
+						wantNodes:     []string{"node1", "node2", "node3"},
+						wantAncestors: []string{},
+						placements:    []string{"k1:v1", "k1:v2"},
+					},
+				},
+				{},
+			},
+			wantStatusCode: fwk.Unschedulable,
 		},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
 			_, ctx := ktesting.NewTestContext(t)
+
+			nodes := make([]fwk.NodeInfo, len(tt.nodes))
+
+			for i, node := range tt.nodes {
+				nodes[i] = framework.NewNodeInfo()
+				nodes[i].SetNode(node)
+			}
+
+			reversePlacementMap := make(map[fwk.Placement]string)
+			for placementName, placement := range tt.placements {
+				reversePlacementMap[placement] = placementName
+			}
+
 			r := make(Registry)
 			pluginSet := config.PluginSet{}
 			plugins := make([]*testPlacementGeneratorPlugin, len(tt.plugins))
 			for i, p := range tt.plugins {
-				pluginName := fmt.Sprintf("plugin-%d", i)
+				pluginName := fmt.Sprintf("plugin[%d]", i)
 				pluginSet.Enabled = append(pluginSet.Enabled, config.Plugin{Name: pluginName})
 				plugins[i] = &testPlacementGeneratorPlugin{
-					simplifiedGeneratorPlugin: p,
-					name:                      pluginName,
+					name:         pluginName,
+					t:            t,
+					placementMap: tt.placements,
+					reverseMap:   reversePlacementMap,
+					pluginData:   p,
 				}
-				err := r.Register(fmt.Sprintf("plugin-%d", i), func(ctx context.Context, _ runtime.Object, fh fwk.Handle) (fwk.Plugin, error) {
+				err := r.Register(pluginName, func(ctx context.Context, _ runtime.Object, fh fwk.Handle) (fwk.Plugin, error) {
 					return plugins[i], nil
 				})
 				if err != nil {
 					t.Fatalf("failed to register PlacementGeneratorPlugin")
 				}
 			}
+
 			profile := config.KubeSchedulerProfile{Plugins: &config.Plugins{PlacementGenerate: pluginSet}}
 			fw, err := newFrameworkWithQueueSortAndBind(ctx, r, profile, WithSnapshotSharedLister(cache.NewEmptySnapshot()))
 			if err != nil {
 				t.Fatalf("Unexpected error during calling NewFramework, got %v", err)
 			}
-			nodes := make(map[string]fwk.NodeInfo)
-			for _, node := range tt.nodes {
-				nodes[node.Name] = framework.NewNodeInfo()
-				nodes[node.Name].SetNode(node)
-			}
 
-			initialPlacements := make([]*fwk.PlacementInfo, 0)
-			for _, placement := range tt.initialPlacements {
-				initialPlacement := &fwk.PlacementInfo{}
-				for _, node := range placement {
-					initialPlacement.PlacementNodes = append(initialPlacement.PlacementNodes, nodes[node])
-				}
-				initialPlacements = append(initialPlacements, initialPlacement)
-			}
-
-			result, status := fw.RunPlacementGeneratorPlugins(ctx, framework.NewCycleState(), nil, initialPlacements)
-
-			for _, plugin := range plugins {
-				plugin.assertState(t)
-			}
+			result, status := fw.RunPlacementGeneratorPlugins(ctx, framework.NewCycleState(), nil, nodes)
 
 			if status.Code() != tt.wantStatusCode {
 				t.Errorf("Unexpected status code, got %v, want %v", status.Code(), tt.wantStatusCode)
 			}
-			gotPlacements := make([][]string, 0)
-			for _, placement := range result {
-				placementNodes := make([]string, 0)
-				for _, node := range placement.PlacementNodes {
-					placementNodes = append(placementNodes, node.Node().Name)
+			gotPlacements := make([]placementData, len(result))
+			for i, placement := range result {
+				gotPlacements[i].nodes = make([]string, len(placement.PlacementNodes))
+				for j, node := range placement.PlacementNodes {
+					gotPlacements[i].nodes[j] = node.Node().Name
 				}
-				gotPlacements = append(gotPlacements, placementNodes)
+				gotPlacements[i].placementPath = make([]string, len(placement.AncestorPlacements))
+				for j, ancestor := range placement.AncestorPlacements {
+					placementName, ok := reversePlacementMap[*ancestor]
+					if !ok {
+						t.Fatalf("Ancestor placement is not mapped")
+					}
+					gotPlacements[i].placementPath[j] = placementName
+				}
+				placementName, ok := reversePlacementMap[placement.Placement]
+				if !ok {
+					t.Fatalf("Placement is not mapped")
+				}
+				gotPlacements[i].placementPath = append(gotPlacements[i].placementPath, placementName)
 			}
-			if diff := cmp.Diff(tt.wantPlacements, gotPlacements, cmpopts.EquateEmpty()); diff != "" {
+			if diff := cmp.Diff(tt.wantPlacements, gotPlacements, cmpopts.EquateEmpty(), cmp.AllowUnexported(placementData{})); diff != "" {
 				t.Errorf("Unexpected placements (-want,+got):\n%s", diff)
 			}
 		})

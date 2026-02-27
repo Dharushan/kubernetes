@@ -208,7 +208,7 @@ type Framework interface {
 
 	// RunPlacementGeneratorPlugins runs the set of configured PlacementGenerator plugins.
 	// It returns the combined list of generated Placements.
-	RunPlacementGeneratorPlugins(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, initialParents []*fwk.PlacementInfo) ([]*fwk.PlacementInfo, *fwk.Status)
+	RunPlacementGeneratorPlugins(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, nodes []fwk.NodeInfo) ([]*fwk.PlacementInfo, *fwk.Status)
 
 	// RunPreBindPlugins runs the set of configured PreBind plugins. It returns
 	// *fwk.Status and its code is set to non-success if any of the plugins returns
