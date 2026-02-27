@@ -128,8 +128,6 @@ func Validate_PodGroupSchedulingConstraints(ctx context.Context, op operation.Op
 			if earlyReturn {
 				return // do not proceed
 			}
-			// iterate the list and call the type's validation function
-			errs = append(errs, validate.EachSliceVal(ctx, op, fldPath, obj, oldObj, nil, nil, Validate_TopologyConstraint)...)
 			return
 		}(fldPath.Child("topologyConstraints"), obj.TopologyConstraints, safe.Field(oldObj, func(oldObj *schedulingv1alpha2.PodGroupSchedulingConstraints) []schedulingv1alpha2.TopologyConstraint {
 			return oldObj.TopologyConstraints
@@ -377,31 +375,6 @@ func Validate_PodGroupTemplateReference(ctx context.Context, op operation.Operat
 		}(fldPath.Child("workload"), obj.Workload, safe.Field(oldObj, func(oldObj *schedulingv1alpha2.PodGroupTemplateReference) *schedulingv1alpha2.WorkloadPodGroupTemplateReference {
 			return oldObj.Workload
 		}), oldObj != nil)...)
-
-	return errs
-}
-
-// Validate_TopologyConstraint validates an instance of TopologyConstraint according
-// to declarative validation rules in the API schema.
-func Validate_TopologyConstraint(ctx context.Context, op operation.Operation, fldPath *field.Path, obj, oldObj *schedulingv1alpha2.TopologyConstraint) (errs field.ErrorList) {
-	// field schedulingv1alpha2.TopologyConstraint.TopologyKey
-	errs = append(errs,
-		func(fldPath *field.Path, obj, oldObj *string, oldValueCorrelated bool) (errs field.ErrorList) {
-			// don't revalidate unchanged data
-			if oldValueCorrelated && op.Type == operation.Update && (obj == oldObj || (obj != nil && oldObj != nil && *obj == *oldObj)) {
-				return nil
-			}
-			// call field-attached validations
-			earlyReturn := false
-			if e := validate.RequiredValue(ctx, op, fldPath, obj, oldObj).MarkAlpha(); len(e) != 0 {
-				errs = append(errs, e...)
-				earlyReturn = true
-			}
-			if earlyReturn {
-				return // do not proceed
-			}
-			return
-		}(fldPath.Child("topologyKey"), &obj.TopologyKey, safe.Field(oldObj, func(oldObj *schedulingv1alpha2.TopologyConstraint) *string { return &oldObj.TopologyKey }), oldObj != nil)...)
 
 	return errs
 }

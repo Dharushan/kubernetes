@@ -421,7 +421,17 @@ func TestValidateWorkload(t *testing.T) {
 				w.Spec.PodGroupTemplates[1].SchedulingConstraints.TopologyConstraints[0].TopologyKey = ""
 			}),
 			expectedErrs: field.ErrorList{
-				field.Required(field.NewPath("spec", "podGroupTemplates").Index(1).Child("schedulingConstraints", "topologyConstraints").Index(0).Child("topologyKey"), "").MarkCoveredByDeclarative(),
+				// Standard label key validation returns 2 errors: empty and invalid
+				field.Invalid(field.NewPath("spec", "podGroupTemplates").Index(1).Child("schedulingConstraints", "topologyConstraints").Index(0).Child("topologyKey"), "", ""),
+				field.Invalid(field.NewPath("spec", "podGroupTemplates").Index(1).Child("schedulingConstraints", "topologyConstraints").Index(0).Child("topologyKey"), "", ""),
+			},
+		},
+		"invalid topology key": {
+			workload: mkWorkload(func(w *scheduling.Workload) {
+				w.Spec.PodGroupTemplates[1].SchedulingConstraints.TopologyConstraints[0].TopologyKey = "foo-"
+			}),
+			expectedErrs: field.ErrorList{
+				field.Invalid(field.NewPath("spec", "podGroupTemplates").Index(1).Child("schedulingConstraints", "topologyConstraints").Index(0).Child("topologyKey"), "foo-", ""),
 			},
 		},
 	}
@@ -770,7 +780,17 @@ func TestValidatePodGroup(t *testing.T) {
 				pg.Spec.SchedulingConstraints.TopologyConstraints[0].TopologyKey = ""
 			}),
 			expectedErrs: field.ErrorList{
-				field.Required(field.NewPath("spec", "schedulingConstraints", "topologyConstraints").Index(0).Child("topologyKey"), "").MarkCoveredByDeclarative(),
+				// Standard label key validation returns 2 errors: empty and invalid
+				field.Invalid(field.NewPath("spec", "schedulingConstraints", "topologyConstraints").Index(0).Child("topologyKey"), "foo-", ""),
+				field.Invalid(field.NewPath("spec", "schedulingConstraints", "topologyConstraints").Index(0).Child("topologyKey"), "foo-", ""),
+			},
+		},
+		"invalid topology key": {
+			podGroup: mkPodGroup(func(pg *scheduling.PodGroup) {
+				pg.Spec.SchedulingConstraints.TopologyConstraints[0].TopologyKey = "foo-"
+			}),
+			expectedErrs: field.ErrorList{
+				field.Invalid(field.NewPath("spec", "schedulingConstraints", "topologyConstraints").Index(0).Child("topologyKey"), "foo-", ""),
 			},
 		},
 	}

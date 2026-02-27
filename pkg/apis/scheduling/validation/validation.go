@@ -257,9 +257,8 @@ func validatePodGroupSchedulingConstraints(constraints *scheduling.PodGroupSched
 
 func validatePodGroupTopologyConstraint(constraint *scheduling.TopologyConstraint, fldPath *field.Path) field.ErrorList {
 	var allErrs field.ErrorList
-	if constraint.TopologyKey == "" {
-		allErrs = append(allErrs, field.Required(fldPath.Child("topologyKey"), "").MarkCoveredByDeclarative())
-	}
+	allErrs = append(allErrs, metav1validation.ValidateLabelName(constraint.TopologyKey, fldPath.Child("topologyKey"))...)
+
 	return allErrs
 }
 

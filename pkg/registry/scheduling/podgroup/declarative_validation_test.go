@@ -110,9 +110,11 @@ func testDeclarativeValidate(t *testing.T, apiVersion string) {
 			tasEnabled:   true,
 		},
 		"topology constraint with empty topology key": {
-			input:        mkValidPodGroup(setTopologyKey(0, "")),
-			expectedErrs: field.ErrorList{field.Required(field.NewPath("spec", "schedulingConstraints", "topologyConstraints").Index(0).Child("topologyKey"), "").MarkAlpha()},
-			tasEnabled:   true,
+			input: mkValidPodGroup(setTopologyKey(0, "")),
+			expectedErrs: field.ErrorList{
+				field.Invalid(field.NewPath("spec", "schedulingConstraints", "topologyConstraints").Index(0).Child("topologyKey"), "", "").WithOrigin("format=k8s-label-key"),
+			},
+			tasEnabled: true,
 		},
 	}
 	for k, tc := range testCases {

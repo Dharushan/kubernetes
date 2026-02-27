@@ -168,13 +168,13 @@ func TestStrategyCreate(t *testing.T) {
 			expectValidationError: "must have at most 1 item",
 			tasEnabled:            true,
 		},
-		"empty toppology key": {
+		"invalid toppology key": {
 			obj: func() *scheduling.PodGroup {
 				newPodGroup := podGroupWithSchedulingConstraints.DeepCopy()
-				newPodGroup.Spec.SchedulingConstraints.TopologyConstraints[0].TopologyKey = ""
+				newPodGroup.Spec.SchedulingConstraints.TopologyConstraints[0].TopologyKey = "foo-"
 				return newPodGroup
 			}(),
-			expectValidationError: "spec.schedulingConstraints.topologyConstraints[0].topologyKey: Required value",
+			expectValidationError: "Invalid value: \"foo-\"",
 			tasEnabled:            true,
 		},
 	}

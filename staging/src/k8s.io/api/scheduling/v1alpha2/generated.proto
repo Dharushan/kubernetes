@@ -207,7 +207,6 @@ message TopologyConstraint {
   // Examples: "topology.kubernetes.io/rack"
   //
   // +required
-  // +k8s:alpha(since:"1.36")=+k8s:required
   optional string topologyKey = 1;
 }
 

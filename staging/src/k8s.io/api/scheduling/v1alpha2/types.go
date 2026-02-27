@@ -336,6 +336,5 @@ type TopologyConstraint struct {
 	// Examples: "topology.kubernetes.io/rack"
 	//
 	// +required
-	// +k8s:alpha(since:"1.36")=+k8s:required
 	TopologyKey string `json:"topologyKey" protobuf:"bytes,1,opt,name=topologyKey"`
 }
