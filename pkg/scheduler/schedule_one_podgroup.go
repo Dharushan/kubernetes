@@ -504,7 +504,7 @@ func (sched *Scheduler) podGroupSchedulingPlacementAlgorithm(ctx context.Context
 	successfulResults := make([]placementResult, 0, len(placements))
 
 	for i, placement := range placements {
-		logger.V(3).Info("Setting placement in snapshot", "placementSelector", placement.NodeSelector)
+		logger.V(4).Info("Setting placement in snapshot", "placement", placement.Placement, "ancestorPlacements", placement.AncestorPlacements)
 		err := sched.nodeInfoSnapshot.AssumePlacement(placement)
 		if err != nil {
 			return sched.podGroupAlgorithmFailure(ctx, podGroupInfo, fwk.AsStatus(err))
@@ -546,6 +546,7 @@ func (sched *Scheduler) podGroupAlgorithmFailure(ctx context.Context, podGroupIn
 	return schedulingResult
 }
 
+// podGroupSchedulingAlgorithm attempts to schedule pods in the pod group according to the policy and constraints and returns the scheduling result for each pod in the pod group.
 func (sched *Scheduler) podGroupSchedulingAlgorithm(ctx context.Context, schedFwk framework.Framework, podGroupInfo *framework.QueuedPodGroupInfo) podGroupAlgorithmResult {
 	if utilfeature.DefaultFeatureGate.Enabled(features.TopologyAwareWorkloadScheduling) {
 		return sched.podGroupSchedulingPlacementAlgorithm(ctx, schedFwk, podGroupInfo)

@@ -30,8 +30,12 @@ import (
 // placementNodes stores nodes that are present in the current placement.
 // Placement is a limited set of nodes that is used in the pod group scheduling cycle.
 type placementNodes struct {
+	// nodeInfoList contains the list of nodes in the placement.
+	// This is useful for quickly returning the entire list to the caller.
 	nodeInfoList []fwk.NodeInfo
-	nodeInfoSet  sets.Set[string]
+	// nodeInfoSet contains the set of nodes in the placement.
+	// This is useful for quickly checking if a node belongs the the placement.
+	nodeInfoSet sets.Set[string]
 }
 
 // Snapshot is a snapshot of cache NodeInfo and NodeTree order. The scheduler takes a
