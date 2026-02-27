@@ -42,4 +42,5 @@ spec:
     schedulingPolicy:
       basic: {}
       gang:
+        disruptionMode: disruptionModeValue
         minCount: 1

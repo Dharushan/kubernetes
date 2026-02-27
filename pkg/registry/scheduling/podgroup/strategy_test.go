@@ -24,7 +24,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	genericapirequest "k8s.io/apiserver/pkg/endpoints/request"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"k8s.io/kubernetes/pkg/apis/scheduling"
+	"k8s.io/kubernetes/pkg/features"
+	"k8s.io/utils/ptr"
 )
 
 var podGroup = &scheduling.PodGroup{
@@ -48,10 +52,15 @@ var podGroup = &scheduling.PodGroup{
 }
 
 var (
-	fieldImmutableError    = "field is immutable"
-	minCountError          = "must be greater than zero"
-	oneOfError             = "must specify one of: `basic`, `gang`"
-	multipleFieldsSetError = "exactly one of `basic`, `gang` is required"
+	fieldImmutableError      = "field is immutable"
+	minCountError            = "must be greater than zero"
+	oneOfError               = "must specify one of: `basic`, `gang`"
+	multipleFieldsSetError   = "exactly one of `basic`, `gang` is required"
+	supportedDisruptionModes = `supported values: "Pod", "PodGroup"`
+
+	podDisruptionMode      = ptr.To(scheduling.DisruptionModePod)
+	podGroupDisruptionMode = ptr.To(scheduling.DisruptionModePodGroup)
+	invalidDisruptionMode  = ptr.To(scheduling.DisruptionMode("Invalid"))
 )
 
 func TestStrategy(t *testing.T) {
@@ -77,9 +86,10 @@ func TestStrategyCreate(t *testing.T) {
 	ctx := ctxWithRequestInfo()
 	now := metav1.Now()
 	testCases := map[string]struct {
-		obj                   *scheduling.PodGroup
-		expectObj             *scheduling.PodGroup
-		expectValidationError string
+		obj                           *scheduling.PodGroup
+		expectObj                     *scheduling.PodGroup
+		expectValidationError         string
+		enableWorkloadAwarePreemption bool
 	}{
 		"simple": {
 			obj:       podGroup,
@@ -125,11 +135,60 @@ func TestStrategyCreate(t *testing.T) {
 			}(),
 			expectObj: podGroup,
 		},
+		"workload aware preemption disabled - drop disruption mode": {
+			obj: func() *scheduling.PodGroup {
+				pg := podGroup.DeepCopy()
+				pg.Spec.SchedulingPolicy.Gang.DisruptionMode = podDisruptionMode
+				return pg
+			}(),
+			expectObj: podGroup,
+		},
+		"workload aware preemption enabled - preserve disruption mode (pod)": {
+			obj: func() *scheduling.PodGroup {
+				pg := podGroup.DeepCopy()
+				pg.Spec.SchedulingPolicy.Gang.DisruptionMode = podDisruptionMode
+				return pg
+			}(),
+			expectObj: func() *scheduling.PodGroup {
+				pg := podGroup.DeepCopy()
+				pg.Spec.SchedulingPolicy.Gang.DisruptionMode = podDisruptionMode
+				return pg
+			}(),
+			enableWorkloadAwarePreemption: true,
+		},
+		"workload aware preemption enabled - preserve disruption mode (pod group)": {
+			obj: func() *scheduling.PodGroup {
+				pg := podGroup.DeepCopy()
+				pg.Spec.SchedulingPolicy.Gang.DisruptionMode = podGroupDisruptionMode
+				return pg
+			}(),
+			expectObj: func() *scheduling.PodGroup {
+				pg := podGroup.DeepCopy()
+				pg.Spec.SchedulingPolicy.Gang.DisruptionMode = podGroupDisruptionMode
+				return pg
+			}(),
+			enableWorkloadAwarePreemption: true,
+		},
+		"workload aware preemption enabled - unknown disruption mode": {
+			obj: func() *scheduling.PodGroup {
+				pg := podGroup.DeepCopy()
+				pg.Spec.SchedulingPolicy.Gang.DisruptionMode = invalidDisruptionMode
+				return pg
+			}(),
+			enableWorkloadAwarePreemption: true,
+			expectValidationError:         supportedDisruptionModes,
+		},
 	}
 
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			podGroup := tc.obj.DeepCopy()
+
+			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.GenericWorkload, true)
+			if tc.enableWorkloadAwarePreemption {
+				featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.GangScheduling, true)
+				featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.WorkloadAwarePreemption, true)
+			}
 
 			strategy := NewStrategy()
 			strategy.PrepareForCreate(ctx, podGroup)
@@ -158,9 +217,10 @@ func TestStrategyCreate(t *testing.T) {
 func TestStrategyUpdate(t *testing.T) {
 	ctx := ctxWithRequestInfo()
 	testCases := map[string]struct {
-		oldObj                *scheduling.PodGroup
-		newObj                *scheduling.PodGroup
-		expectValidationError string
+		oldObj                        *scheduling.PodGroup
+		newObj                        *scheduling.PodGroup
+		expectValidationError         string
+		enableWorkloadAwarePreemption bool
 	}{
 		"no changes": {
 			oldObj: podGroup,
@@ -209,6 +269,24 @@ func TestStrategyUpdate(t *testing.T) {
 			}(),
 			expectValidationError: fieldImmutableError,
 		},
+		"disruption mode update, workload aware preemption disabled": {
+			oldObj: podGroup,
+			newObj: func() *scheduling.PodGroup {
+				pg := podGroup.DeepCopy()
+				pg.Spec.SchedulingPolicy.Gang.DisruptionMode = podDisruptionMode
+				return pg
+			}(),
+		},
+		"disruption mode update, workload aware preemption enabled": {
+			oldObj: podGroup,
+			newObj: func() *scheduling.PodGroup {
+				pg := podGroup.DeepCopy()
+				pg.Spec.SchedulingPolicy.Gang.DisruptionMode = podDisruptionMode
+				return pg
+			}(),
+			enableWorkloadAwarePreemption: true,
+			expectValidationError:         fieldImmutableError,
+		},
 	}
 
 	for name, tc := range testCases {
@@ -216,6 +294,12 @@ func TestStrategyUpdate(t *testing.T) {
 			podGroup := tc.oldObj.DeepCopy()
 			newPodGroup := tc.newObj.DeepCopy()
 			newPodGroup.ResourceVersion = "4"
+
+			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.GenericWorkload, true)
+			if tc.enableWorkloadAwarePreemption {
+				featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.GangScheduling, true)
+				featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.WorkloadAwarePreemption, true)
+			}
 
 			strategy := NewStrategy()
 			strategy.PrepareForUpdate(ctx, newPodGroup, podGroup)

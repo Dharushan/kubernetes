@@ -16,8 +16,21 @@ limitations under the License.
 
 package v1alpha2
 
-import runtime "k8s.io/apimachinery/pkg/runtime"
+import (
+	"k8s.io/api/scheduling/v1alpha2"
+	runtime "k8s.io/apimachinery/pkg/runtime"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	"k8s.io/kubernetes/pkg/features"
+	ptr "k8s.io/utils/ptr"
+)
 
 func addDefaultingFuncs(scheme *runtime.Scheme) error {
 	return RegisterDefaults(scheme)
+}
+
+// SetDefaults_GangSchedulingPolicy sets defaults for GangSchedulingPolicy.
+func SetDefaults_GangSchedulingPolicy(obj *v1alpha2.GangSchedulingPolicy) {
+	if obj.DisruptionMode == nil && utilfeature.DefaultFeatureGate.Enabled(features.WorkloadAwarePreemption) {
+		obj.DisruptionMode = ptr.To(v1alpha2.DisruptionModePod)
+	}
 }

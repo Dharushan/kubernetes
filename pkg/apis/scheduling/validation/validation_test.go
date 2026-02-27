@@ -22,10 +22,18 @@ import (
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/kubernetes/pkg/apis/core"
 	"k8s.io/kubernetes/pkg/apis/scheduling"
 	schedulingapiv1 "k8s.io/kubernetes/pkg/apis/scheduling/v1"
+	"k8s.io/utils/ptr"
+)
+
+var (
+	podDisruptionMode      = ptr.To(scheduling.DisruptionModePod)
+	podGroupDisruptionMode = ptr.To(scheduling.DisruptionModePodGroup)
+	invalidDisruptionMode  = ptr.To(scheduling.DisruptionMode("Invalid"))
 )
 
 func TestValidatePriorityClass(t *testing.T) {
@@ -191,6 +199,12 @@ func TestValidateWorkload(t *testing.T) {
 		}),
 		"no controllerRef apiGroup": mkWorkload(func(w *scheduling.Workload) {
 			w.Spec.ControllerRef.APIGroup = ""
+		}),
+		"pod disruption mode": mkWorkload(func(w *scheduling.Workload) {
+			w.Spec.PodGroupTemplates[1].SchedulingPolicy.Gang.DisruptionMode = podDisruptionMode
+		}),
+		"pod group disruption mode": mkWorkload(func(w *scheduling.Workload) {
+			w.Spec.PodGroupTemplates[1].SchedulingPolicy.Gang.DisruptionMode = podGroupDisruptionMode
 		}),
 	}
 	for name, workload := range successCases {
@@ -400,6 +414,14 @@ func TestValidateWorkload(t *testing.T) {
 				field.Invalid(field.NewPath("spec", "podGroupTemplates").Index(1).Child("schedulingPolicy", "gang", "minCount"), int64(-1), "must be greater than zero").WithOrigin("minimum").MarkCoveredByDeclarative(),
 			},
 		},
+		"invalid disruption mode": {
+			workload: mkWorkload(func(w *scheduling.Workload) {
+				w.Spec.PodGroupTemplates[1].SchedulingPolicy.Gang.DisruptionMode = invalidDisruptionMode
+			}),
+			expectedErrs: field.ErrorList{
+				field.NotSupported(field.NewPath("spec", "podGroupTemplates").Index(1).Child("schedulingPolicy", "gang", "disruptionMode"), invalidDisruptionMode, sets.List(allowedDisruptionModes)).MarkCoveredByDeclarative(),
+			},
+		},
 	}
 
 	for name, tc := range failureCases {
@@ -509,6 +531,18 @@ func TestValidateWorkloadUpdate(t *testing.T) {
 				w.Spec.ControllerRef = nil
 			}),
 		},
+		"change disruption mode": {
+			old: mkWorkload(),
+			update: mkWorkload(func(w *scheduling.Workload) {
+				w.Spec.PodGroupTemplates[1].SchedulingPolicy.Gang.DisruptionMode = podDisruptionMode
+			}),
+		},
+		"delete disruption mode": {
+			old: mkWorkload(func(w *scheduling.Workload) {
+				w.Spec.PodGroupTemplates[1].SchedulingPolicy.Gang.DisruptionMode = podDisruptionMode
+			}),
+			update: mkWorkload(),
+		},
 	}
 	for name, tc := range failureCases {
 		tc.old.ResourceVersion = "0"
@@ -558,6 +592,12 @@ func TestValidatePodGroup(t *testing.T) {
 			pg.Spec.SchedulingPolicy = scheduling.PodGroupSchedulingPolicy{
 				Basic: &scheduling.BasicSchedulingPolicy{},
 			}
+		}),
+		"pod disruption mode": mkPodGroup(func(pg *scheduling.PodGroup) {
+			pg.Spec.SchedulingPolicy.Gang.DisruptionMode = podDisruptionMode
+		}),
+		"pod group disruption mode": mkPodGroup(func(pg *scheduling.PodGroup) {
+			pg.Spec.SchedulingPolicy.Gang.DisruptionMode = podGroupDisruptionMode
 		}),
 	}
 	for name, podGroup := range successCases {
@@ -715,6 +755,14 @@ func TestValidatePodGroup(t *testing.T) {
 				field.Invalid(field.NewPath("spec", "podGroupTemplateRef", "workload", "podGroupTemplateName"), "/baz", "must not contain '/'").WithOrigin("format=k8s-short-name").MarkCoveredByDeclarative(),
 			},
 		},
+		"invalid disruption mode": {
+			podGroup: mkPodGroup(func(pg *scheduling.PodGroup) {
+				pg.Spec.SchedulingPolicy.Gang.DisruptionMode = invalidDisruptionMode
+			}),
+			expectedErrs: field.ErrorList{
+				field.NotSupported(field.NewPath("spec", "schedulingPolicy", "gang", "disruptionMode"), invalidDisruptionMode, sets.List(allowedDisruptionModes)).MarkCoveredByDeclarative(),
+			},
+		},
 	}
 
 	for name, tc := range failureCases {
@@ -826,6 +874,18 @@ func TestValidatePodGroupUpdate(t *testing.T) {
 			update: mkPodGroup(func(pg *scheduling.PodGroup) {
 				pg.Spec.SchedulingPolicy.Basic = &scheduling.BasicSchedulingPolicy{}
 			}),
+		},
+		"change disruption mode": {
+			old: mkPodGroup(),
+			update: mkPodGroup(func(pg *scheduling.PodGroup) {
+				pg.Spec.SchedulingPolicy.Gang.DisruptionMode = podDisruptionMode
+			}),
+		},
+		"delete disruption mode": {
+			old: mkPodGroup(func(pg *scheduling.PodGroup) {
+				pg.Spec.SchedulingPolicy.Gang.DisruptionMode = podDisruptionMode
+			}),
+			update: mkPodGroup(),
 		},
 	}
 	for name, tc := range failureCases {

@@ -43,6 +43,15 @@ message GangSchedulingPolicy {
   // +k8s:alpha(since:"1.36")=+k8s:required
   // +k8s:alpha(since:"1.36")=+k8s:minimum=1
   optional int32 minCount = 1;
+
+  // DisruptionMode defines the mode in which a given PodGroup can be disrupted.
+  // One of Pod, PodGroup.
+  // Defaults to Pod if unset.
+  //
+  // +featureGate=WorkloadAwarePreemption
+  // +optional
+  // +k8s:alpha(since:"1.36")=+k8s:optional
+  optional string disruptionMode = 2;
 }
 
 // PodGroup represents a runtime instance of pods grouped together.

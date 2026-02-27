@@ -14440,6 +14440,9 @@ var schemaYAML = typed.YAMLObject(`types:
 - name: io.k8s.api.scheduling.v1alpha2.GangSchedulingPolicy
   map:
     fields:
+    - name: disruptionMode
+      type:
+        scalar: string
     - name: minCount
       type:
         scalar: numeric
