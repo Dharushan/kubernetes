@@ -157,6 +157,15 @@
             ],
             "description": "PodGroupTemplateRef references a PodGroup template within other object (e.g. Workload) that was used to create the PodGroup. This field is immutable. This field is required but we might loosen this assumption in the future if a need for standalone, template-less Pod groups arises."
           },
+          "priority": {
+            "description": "Priority reflects the priority of the pod group. It is copied from the PodGroupTemplate on PodGroup creation. The higher the value, the higher the priority. This field is immutable.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "priorityClassName": {
+            "description": "PriorityClassName references a PriorityClass. It is copied from the PodGroupTemplate on PodGroup creation. This field is immutable.",
+            "type": "string"
+          },
           "schedulingPolicy": {
             "allOf": [
               {
@@ -202,6 +211,15 @@
           "name": {
             "default": "",
             "description": "Name is a unique identifier for the PodGroupTemplate within the Workload. It must be a DNS label. This field is immutable.",
+            "type": "string"
+          },
+          "priority": {
+            "description": "Priority reflects the priority of the pod group. The higher the value, the higher the priority. It is populated from PriorityClass. It cannot be set directly by end user. This field is immutable.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "priorityClassName": {
+            "description": "PriorityClassName references a PriorityClass. If no priority class is specified, but a global default priority class exists, it will default to that class. Otherwise, the pod group's priority will be zero. This field is immutable.",
             "type": "string"
           },
           "schedulingPolicy": {

@@ -53876,6 +53876,20 @@ func schema_k8sio_api_scheduling_v1alpha2_PodGroupSpec(ref common.ReferenceCallb
 							Ref:         ref(schedulingv1alpha2.PodGroupSchedulingPolicy{}.OpenAPIModelName()),
 						},
 					},
+					"priorityClassName": {
+						SchemaProps: spec.SchemaProps{
+							Description: "PriorityClassName references a PriorityClass. It is copied from the PodGroupTemplate on PodGroup creation. This field is immutable.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"priority": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Priority reflects the priority of the pod group. It is copied from the PodGroupTemplate on PodGroup creation. The higher the value, the higher the priority. This field is immutable.",
+							Type:        []string{"integer"},
+							Format:      "int32",
+						},
+					},
 				},
 				Required: []string{"schedulingPolicy"},
 			},
@@ -53944,6 +53958,20 @@ func schema_k8sio_api_scheduling_v1alpha2_PodGroupTemplate(ref common.ReferenceC
 							Description: "SchedulingPolicy defines the scheduling policy for this PodGroupTemplate.",
 							Default:     map[string]interface{}{},
 							Ref:         ref(schedulingv1alpha2.PodGroupSchedulingPolicy{}.OpenAPIModelName()),
+						},
+					},
+					"priorityClassName": {
+						SchemaProps: spec.SchemaProps{
+							Description: "PriorityClassName references a PriorityClass. If no priority class is specified, but a global default priority class exists, it will default to that class. Otherwise, the pod group's priority will be zero. This field is immutable.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"priority": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Priority reflects the priority of the pod group. The higher the value, the higher the priority. It is populated from PriorityClass. It cannot be set directly by end user. This field is immutable.",
+							Type:        []string{"integer"},
+							Format:      "int32",
 						},
 					},
 				},

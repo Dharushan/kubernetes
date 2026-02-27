@@ -79,6 +79,8 @@ var map_PodGroupSpec = map[string]string{
 	"":                    "PodGroupSpec defines the desired state of a PodGroup.",
 	"podGroupTemplateRef": "PodGroupTemplateRef references a PodGroup template within other object (e.g. Workload) that was used to create the PodGroup. This field is immutable. This field is required but we might loosen this assumption in the future if a need for standalone, template-less Pod groups arises.",
 	"schedulingPolicy":    "SchedulingPolicy defines the scheduling policy for this instance of the PodGroup. It is copied from the template on PodGroup creation. This field is immutable.",
+	"priorityClassName":   "PriorityClassName references a PriorityClass. It is copied from the PodGroupTemplate on PodGroup creation. This field is immutable.",
+	"priority":            "Priority reflects the priority of the pod group. It is copied from the PodGroupTemplate on PodGroup creation. The higher the value, the higher the priority. This field is immutable.",
 }
 
 func (PodGroupSpec) SwaggerDoc() map[string]string {
@@ -95,9 +97,11 @@ func (PodGroupStatus) SwaggerDoc() map[string]string {
 }
 
 var map_PodGroupTemplate = map[string]string{
-	"":                 "PodGroupTemplate represents a template for a set of pods with a scheduling policy.",
-	"name":             "Name is a unique identifier for the PodGroupTemplate within the Workload. It must be a DNS label. This field is immutable.",
-	"schedulingPolicy": "SchedulingPolicy defines the scheduling policy for this PodGroupTemplate.",
+	"":                  "PodGroupTemplate represents a template for a set of pods with a scheduling policy.",
+	"name":              "Name is a unique identifier for the PodGroupTemplate within the Workload. It must be a DNS label. This field is immutable.",
+	"schedulingPolicy":  "SchedulingPolicy defines the scheduling policy for this PodGroupTemplate.",
+	"priorityClassName": "PriorityClassName references a PriorityClass. If no priority class is specified, but a global default priority class exists, it will default to that class. Otherwise, the pod group's priority will be zero. This field is immutable.",
+	"priority":          "Priority reflects the priority of the pod group. The higher the value, the higher the priority. It is populated from PriorityClass. It cannot be set directly by end user. This field is immutable.",
 }
 
 func (PodGroupTemplate) SwaggerDoc() map[string]string {
