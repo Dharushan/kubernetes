@@ -449,17 +449,19 @@ func NewFramework(ctx context.Context, r Registry, profile *config.KubeScheduler
 		}
 	}
 
-	placementScoreWeights, err := getValidScoreWeights[fwk.PlacementScorerPlugin](f, append(profile.Plugins.PlacementScore.Enabled, profile.Plugins.MultiPoint.Enabled...))
-	if err != nil {
-		return nil, fmt.Errorf("placement score plugins: %w", err)
-	}
-	f.placementScorePluginWeight = placementScoreWeights
+	if utilfeature.DefaultFeatureGate.Enabled(features.TopologyAwareWorkloadScheduling) {
+		placementScoreWeights, err := getValidScoreWeights[fwk.PlacementScorerPlugin](f, append(profile.Plugins.PlacementScore.Enabled, profile.Plugins.MultiPoint.Enabled...))
+		if err != nil {
+			return nil, fmt.Errorf("placement score plugins: %w", err)
+		}
+		f.placementScorePluginWeight = placementScoreWeights
 
-	// Verifying the placement score weights again since Plugin.Name() could return a different
-	// value from the one used in the configuration.
-	for _, placementScorePlugin := range f.placementScorePlugins {
-		if f.placementScorePluginWeight[placementScorePlugin.Name()] == 0 {
-			return nil, fmt.Errorf("placement score plugin %q is not configured with weight", placementScorePlugin.Name())
+		// Verifying the placement score weights again since Plugin.Name() could return a different
+		// value from the one used in the configuration.
+		for _, placementScorePlugin := range f.placementScorePlugins {
+			if f.placementScorePluginWeight[placementScorePlugin.Name()] == 0 {
+				return nil, fmt.Errorf("placement score plugin %q is not configured with weight", placementScorePlugin.Name())
+			}
 		}
 	}
 
@@ -2103,9 +2105,12 @@ func (f *frameworkImpl) ListPlugins() *config.Plugins {
 		for i := 0; i < plugins.Len(); i++ {
 			name := plugins.Index(i).Interface().(fwk.Plugin).Name()
 			p := config.Plugin{Name: name}
+			// Weights apply only to score and placement score plugins.
 			if extName == "ScorePlugin" {
-				// Weights apply only to score plugins.
 				p.Weight = int32(f.scorePluginWeight[name])
+			}
+			if extName == "PlacementScorerPlugin" {
+				p.Weight = int32(f.placementScorePluginWeight[name])
 			}
 			cfgs = append(cfgs, p)
 		}

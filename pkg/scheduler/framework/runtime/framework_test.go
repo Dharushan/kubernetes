@@ -32,11 +32,14 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/client-go/informers"
 	clientsetfake "k8s.io/client-go/kubernetes/fake"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"k8s.io/component-base/metrics/testutil"
 	"k8s.io/klog/v2/ktesting"
 	fwk "k8s.io/kube-scheduler/framework"
+	"k8s.io/kubernetes/pkg/features"
 	"k8s.io/kubernetes/pkg/scheduler/apis/config"
 	"k8s.io/kubernetes/pkg/scheduler/backend/cache"
 	internalqueue "k8s.io/kubernetes/pkg/scheduler/backend/queue"
@@ -587,6 +590,9 @@ func TestNewFrameworkErrors(t *testing.T) {
 }
 
 func TestNewFrameworkMultiPointExpansion(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.GenericWorkload, true)
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.TopologyAwareWorkloadScheduling, true)
+
 	tests := []struct {
 		name        string
 		plugins     *config.Plugins
@@ -635,18 +641,22 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 						{Name: testPlugin},
 					},
 				},
+				PlacementScore: config.PluginSet{
+					Disabled: []config.Plugin{
+						{Name: testPlugin},
+					},
+				},
 			},
 			wantPlugins: &config.Plugins{
-				QueueSort:      config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PreFilter:      config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Filter:         config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PostFilter:     config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Reserve:        config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Permit:         config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PreBind:        config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Bind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PostBind:       config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				QueueSort:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PreFilter:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Filter:     config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PostFilter: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Reserve:    config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Permit:     config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PreBind:    config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Bind:       config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PostBind:   config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 			},
 		},
 		{
@@ -677,7 +687,7 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 				PreBind:        config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 				Bind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 				PostBind:       config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin, Weight: 1}}},
 			},
 		},
 		{
@@ -709,7 +719,7 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 				PreBind:        config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 				Bind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 				PostBind:       config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin, Weight: 1}}},
 			},
 		},
 		{
@@ -748,7 +758,7 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 				PreBind:        config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 				Bind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 				PostBind:       config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin, Weight: 1}}},
 			},
 		},
 		{
@@ -787,7 +797,7 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 				PreBind:        config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 				Bind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 				PostBind:       config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin, Weight: 1}}},
 			},
 		},
 		{
@@ -824,7 +834,7 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 				PreBind:        config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 				Bind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 				PostBind:       config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin, Weight: 1}}},
 			},
 		},
 		{
@@ -925,7 +935,7 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 				PreBind:        config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 				Bind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 				PostBind:       config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin, Weight: 1}}},
 			},
 		},
 	}
@@ -4047,6 +4057,9 @@ func (pl *testPlacementScorePlugin) NormalizePlacementScore(ctx context.Context,
 }
 
 func TestRunPlacementScorePlugins(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.GenericWorkload, true)
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.TopologyAwareWorkloadScheduling, true)
+
 	// 3 placements, the content doesn't matter as they're not used in the test
 	placements := []*fwk.PlacementInfo{{}, {}, {}}
 
