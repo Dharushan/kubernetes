@@ -42,6 +42,10 @@ type Cache interface {
 	// if the data is newer than the cache based on the provided
 	// time stamp. Returns if the cache was updated.
 	Set(types.UID, *PodStatus, error, time.Time) (updated bool)
+	// SetObservedTime modifies the observed timestamp of a pod in the cache.
+	// This indicates that the pod's state was recently confirmed to be accurate
+	// by the runtime, even if its status wasn't modified.
+	SetObservedTime(types.UID, time.Time)
 	// GetNewerThan is a blocking call that only returns the status
 	// when it is newer than the given time.
 	GetNewerThan(types.UID, time.Time) (*PodStatus, error)
@@ -56,6 +60,10 @@ type data struct {
 	err error
 	// Time when the data was last modified.
 	modified time.Time
+	// Time when the data was last individually observed/verified by the runtime.
+	// The actual observed time should be the more recent of observedTime and the global cache timestamp.
+	// This is updated when the pod is relisted but its status hasn't changed.
+	observedTime time.Time
 }
 
 type subRecord struct {
@@ -111,9 +119,21 @@ func (c *cache) Set(id types.UID, status *PodStatus, err error, timestamp time.T
 		}
 	}
 
-	c.pods[id] = &data{status: status, err: err, modified: timestamp}
+	c.pods[id] = &data{status: status, err: err, modified: timestamp, observedTime: timestamp}
 	c.notify(id, timestamp)
 	return true
+}
+
+// SetObservedTime modifies the observed timestamp of a pod in the cache and
+// notify subscribers if needed.
+func (c *cache) SetObservedTime(id types.UID, timestamp time.Time) {
+	c.lock.Lock()
+	defer c.lock.Unlock()
+	if d, ok := c.pods[id]; ok {
+		d.observedTime = timestamp
+	}
+	// Notify all the subscribers if the condition is met.
+	c.notify(id, timestamp)
 }
 
 // Delete removes the entry of the pod.
@@ -131,7 +151,10 @@ func (c *cache) UpdateTime(timestamp time.Time) {
 	c.timestamp = &timestamp
 	// Notify all the subscribers if the condition is met.
 	for id := range c.subscribers {
-		c.notify(id, *c.timestamp)
+		// The global timestamp is only used for pods that are missing from the cache.
+		if _, ok := c.pods[id]; !ok {
+			c.notify(id, *c.timestamp)
+		}
 	}
 }
 
@@ -163,9 +186,10 @@ func (c *cache) getIfNewerThan(id types.UID, minTime time.Time) *data {
 		// minTime, return the default status.
 		return makeDefaultData(id)
 	}
-	if ok && (d.modified.After(minTime) || globalTimestampIsNewer) {
+	if ok && (globalTimestampIsNewer || d.modified.After(minTime) || d.observedTime.After(minTime)) {
 		// Status is cached, return status if either of the following is true.
 		//   * status was modified after minTime
+		//   * status was observed after minTime
 		//   * the global timestamp of the cache is newer than minTime.
 		return d
 	}
