@@ -23,6 +23,7 @@ import (
 	corev1helpers "k8s.io/component-helpers/scheduling/corev1"
 	extenderv1 "k8s.io/kube-scheduler/extender/v1"
 	fwk "k8s.io/kube-scheduler/framework"
+	"k8s.io/kubernetes/pkg/scheduler/framework"
 )
 
 // Preemptor abstracts the entity that initiates preemption.
@@ -91,6 +92,16 @@ func NewPodPreemptor(p *v1.Pod, state fwk.CycleState) Preemptor {
 		preemptionPolicy: p.Spec.PreemptionPolicy,
 		isPodGroup:       false,
 		states:           []fwk.CycleState{state},
+	}
+}
+
+func NewPodGroupPreemptor(podGroup *framework.PodGroupInfo, states []fwk.CycleState) Preemptor {
+	return &preemptor{
+		priority:         0, // TODO: PodGroupInfo will contain PodGroup instead of WorkloadRef, PodGroup will have priority (waiting for merging that changes)
+		pods:            	podGroup.UnscheduledPods,
+		preemptionPolicy: nil, // TODO: PodGroupInfo will contain PodGroup instead of WorkloadRef, PodGroup will have preemptionPolicy (waiting for merging that changes)
+		isPodGroup:       true,
+		states:           states,
 	}
 }
 

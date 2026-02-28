@@ -384,6 +384,11 @@ type PostFilterResult struct {
 	Victims []*v1.Pod
 }
 
+type PodGroupPostFilterResult struct {
+  *DomainInfo
+	Victims[]*v1.Pod
+}
+
 // PreBindPreFlightResult wraps needed info for scheduler framework to act upon PreBindPreFlight phase.
 type PreBindPreFlightResult struct {
 	// AllowParallel indicates whether this plugin's PreBind method can be run
@@ -395,6 +400,11 @@ type PreBindPreFlightResult struct {
 	// Note: skipped plugins are effectively ignored, but if a skipped plugin returns
 	// AllowParallel: false, it still breaks the parallel group of adjacent plugins.
 	AllowParallel bool
+}
+
+type DomainInfo struct {
+	DomainName string
+	NodeNames []string
 }
 
 // Plugin is the parent type for all the scheduling framework plugins.
