@@ -289,7 +289,7 @@ func CreateConfig(
 ) {
 	proxyTransport := CreateProxyTransport()
 
-	opts.Metrics.EnableNativeHistograms = utilfeature.DefaultFeatureGate.Enabled(metricsfeatures.NativeHistograms)
+	metricsfeatures.ApplyFeatureGates(utilfeature.DefaultFeatureGate)
 	opts.Metrics.Apply()
 	serviceaccount.RegisterMetrics()
 

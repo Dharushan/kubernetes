@@ -23,6 +23,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"k8s.io/apimachinery/pkg/util/sets"
+	internalmetrics "k8s.io/component-base/metrics/internal"
 )
 
 func TestDefaultStabilityLevel(t *testing.T) {
@@ -228,9 +229,9 @@ func TestResetLabelValueAllowLists(t *testing.T) {
 }
 
 func TestToPromHistogramOptsWithNativeHistograms(t *testing.T) {
-	originalEnabled := nativeHistogramsEnabled.Load()
+	originalEnabled := internalmetrics.NativeHistogramsEnabled()
 	defer func() {
-		nativeHistogramsEnabled.Store(originalEnabled)
+		internalmetrics.SetNativeHistogramsEnabled(originalEnabled)
 	}()
 
 	tests := []struct {
@@ -248,14 +249,14 @@ func TestToPromHistogramOptsWithNativeHistograms(t *testing.T) {
 		{
 			name:                                "native histograms enabled",
 			enableNativeHistograms:              true,
-			expectedNativeHistogramBucketFactor: defNativeHistogramBucketFactor,
-			expectedNativeHistogramMaxBuckets:   defNativeHistogramMaxBucketNumber,
+			expectedNativeHistogramBucketFactor: 1.1,
+			expectedNativeHistogramMaxBuckets:   160,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			nativeHistogramsEnabled.Store(tc.enableNativeHistograms)
+			internalmetrics.SetNativeHistogramsEnabled(tc.enableNativeHistograms)
 
 			opts := &HistogramOpts{
 				Namespace: "test",

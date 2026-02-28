@@ -29,6 +29,7 @@ import (
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
 	apimachineryversion "k8s.io/apimachinery/pkg/version"
+	internalmetrics "k8s.io/component-base/metrics/internal"
 )
 
 func TestHistogram(t *testing.T) {
@@ -771,9 +772,9 @@ func createContextWithSpan(traceID, spanID string) (context.Context, trace.Span)
 }
 
 func TestNativeHistogramMetricCollection(t *testing.T) {
-	originalEnabled := nativeHistogramsEnabled.Load()
+	originalEnabled := internalmetrics.NativeHistogramsEnabled()
 	defer func() {
-		nativeHistogramsEnabled.Store(originalEnabled)
+		internalmetrics.SetNativeHistogramsEnabled(originalEnabled)
 	}()
 
 	version := apimachineryversion.Info{
@@ -804,7 +805,7 @@ func TestNativeHistogramMetricCollection(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			nativeHistogramsEnabled.Store(tc.enableNativeHistograms)
+			internalmetrics.SetNativeHistogramsEnabled(tc.enableNativeHistograms)
 
 			registry := newKubeRegistry(version)
 			hist := NewHistogram(&HistogramOpts{
