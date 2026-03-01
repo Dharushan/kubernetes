@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"strings"
 	"time"
 
 	// Register supported container handlers.
@@ -87,6 +88,42 @@ func init() {
 	}
 }
 
+// IsPsiEnabled checks whether PSI (Pressure Stall Information) is available on
+// the host. PSI is a single kernel feature (CONFIG_PSI / boot param "psi=")
+// that exposes /proc/pressure/{cpu,memory,io} atomically — checking only
+// /proc/pressure/cpu is sufficient to determine support for all three.
+func IsPsiEnabled(ctx context.Context) bool {
+	return isPsiEnabled(ctx, "/proc/pressure/cpu", "/proc/cmdline")
+}
+
+func isPsiEnabled(ctx context.Context, psiCPUPath, cmdlinePath string) bool {
+	if _, err := os.Stat(psiCPUPath); err != nil {
+		klog.FromContext(ctx).V(4).Info("PSI not available", "path", psiCPUPath, "err", err)
+		return false
+	}
+
+	cmdline, err := os.ReadFile(cmdlinePath)
+	if err != nil {
+		return true
+	}
+
+	psiDisabled := false
+	for param := range strings.FieldsSeq(string(cmdline)) {
+		switch param {
+		case "psi=0":
+			psiDisabled = true
+		case "psi=1":
+			psiDisabled = false
+		}
+	}
+	if psiDisabled {
+		klog.FromContext(ctx).V(4).Info("PSI disabled via kernel boot parameter")
+		return false
+	}
+
+	return true
+}
+
 // New creates a new cAdvisor Interface for linux systems.
 func New(imageFsInfoProvider ImageFsInfoProvider, rootPath string, cgroupRoots []string, usingLegacyStats, localStorageCapacityIsolation bool) (Interface, error) {
 	sysFs := sysfs.NewRealSysFs()
@@ -102,7 +139,12 @@ func New(imageFsInfoProvider ImageFsInfoProvider, rootPath string, cgroupRoots [
 	}
 
 	if utilfeature.DefaultFeatureGate.Enabled(features.KubeletPSI) {
-		includedMetrics[cadvisormetrics.PressureMetrics] = struct{}{}
+		ctx := context.Background()
+		if IsPsiEnabled(ctx) {
+			includedMetrics[cadvisormetrics.PressureMetrics] = struct{}{}
+		} else {
+			klog.FromContext(ctx).Info("PSI support not available")
+		}
 	}
 
 	if usingLegacyStats || localStorageCapacityIsolation {
