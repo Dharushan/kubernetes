@@ -232,6 +232,14 @@ func (pl *DynamicResources) validateNativeDRAClaims(pod *v1.Pod, nodeInfo fwk.No
 	if len(nativeResourceClaimStatus) == 0 {
 		return nil
 	}
+	for _, claim := range nativeResourceClaimStatus {
+		claimStates := nodeInfo.GetNativeResourceDRAClaimStates()
+		if state, ok := claimStates[claim.ClaimInfo.UID]; ok && state != nil {
+			if state.ConsumerPods.Len() > 0 && !state.ConsumerPods.Has(pod.UID) {
+				return fmt.Errorf("cannot share native resource claim %s across pods, already used by other pod(s)", claim.ClaimInfo.Name)
+			}
+		}
+	}
 	return nil
 }
 
@@ -266,7 +274,7 @@ func (pl *DynamicResources) getPodNativeResourceFootprint(logger klog.Logger, no
 	}
 
 	if err := pl.validateNativeDRAClaims(pod, nodeInfo, podNativeDRAStatus); err != nil {
-		return nil, nil, statusError(logger, err)
+		return nil, nil, fwk.NewStatus(fwk.Unschedulable, err.Error())
 	}
 
 	// Calculate Effective Container Requests for PodRequests helper
