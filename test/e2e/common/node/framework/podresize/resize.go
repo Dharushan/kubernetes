@@ -356,7 +356,20 @@ func verifyOomScoreAdj(f *framework.Framework, pod *v1.Pod, containerName string
 	oomScoreAdj := kubeqos.GetContainerOOMScoreAdjust(pod, container, int64(nodeMemoryCapacity.Value()))
 	expectedOomScoreAdj := strconv.FormatInt(int64(oomScoreAdj), 10)
 
-	return cgroups.VerifyOomScoreAdjValue(f, pod, container.Name, expectedOomScoreAdj)
+	const maxRetries = 3
+	for i := range maxRetries {
+		err = cgroups.VerifyOomScoreAdjValue(f, pod, container.Name, expectedOomScoreAdj)
+		if err == nil {
+			break
+		} else {
+			framework.Logf("[Attempt %d of %d] Failed to verify expected oom_score_adj %q for container %q: %v", i+1, maxRetries, expectedOomScoreAdj, container.Name, err)
+			time.Sleep(time.Duration(i) * 100 * time.Millisecond)
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("failed to verify expected oom_score_adj %q for container %q after %d attempts: %w", expectedOomScoreAdj, container.Name, maxRetries, err)
+	}
+	return nil
 }
 
 func WaitForPodResizeActuation(ctx context.Context, f *framework.Framework, podClient *e2epod.PodClient, pod *v1.Pod, expectedContainers []ResizableContainerInfo) *v1.Pod {
