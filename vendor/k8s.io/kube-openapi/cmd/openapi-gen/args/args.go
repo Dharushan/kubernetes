@@ -39,6 +39,12 @@ type Args struct {
 	// When this is specified, the OpenAPI spec generator will use the function names
 	// instead of Go type names for schema names.
 	OutputModelNameFile string
+
+	// ModelNameBoundingDirs is a list of package paths. If non-empty, model name
+	// files are only generated for packages whose import path is rooted under one
+	// of these directories. This prevents the generator from attempting to write
+	// into read-only dependency packages (e.g. in the Go module cache).
+	ModelNameBoundingDirs []string
 }
 
 // New returns default arguments for the generator. Returning the arguments instead
@@ -67,6 +73,9 @@ a "+k8s:openapi-model-package" tag. The generated functions return fully qualifi
 model names, which are used in the OpenAPI spec as schema references instead of
 Go type names. If empty, no model name accessor functions are generated and names
 are inferred from Go type names.`)
+	fs.StringSliceVar(&args.ModelNameBoundingDirs, "model-name-bounding-dirs", nil,
+		"Comma-separated list of import paths which bound the packages for which model name "+
+			"files will be generated. If unset, model name files are generated for all input packages.")
 	fs.StringVar(&args.GoHeaderFile, "go-header-file", "",
 		"the path to a file containing boilerplate header text; the string \"YEAR\" will be replaced with the current 4-digit year")
 	fs.StringVarP(&args.ReportFilename, "report-filename", "r", args.ReportFilename,

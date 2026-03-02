@@ -18,6 +18,7 @@ package generators
 
 import (
 	"path"
+	"strings"
 
 	"k8s.io/gengo/v2/generator"
 	"k8s.io/gengo/v2/namer"
@@ -78,6 +79,21 @@ func GetOpenAPITargets(context *generator.Context, args *args.Args, boilerplate 
 	}
 }
 
+// isWithinBoundingDirs checks whether pkgPath is rooted under one of the
+// given bounding directories.  An empty boundingDirs list matches everything.
+func isWithinBoundingDirs(pkgPath string, boundingDirs []string) bool {
+	if len(boundingDirs) == 0 {
+		return true
+	}
+	for _, dir := range boundingDirs {
+		dir = strings.TrimRight(dir, "/")
+		if pkgPath == dir || strings.HasPrefix(pkgPath, dir+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // GetModelNameTargets returns the targets for model name generation.
 func GetModelNameTargets(context *generator.Context, args *args.Args, boilerplate []byte) []generator.Target {
 	var targets []generator.Target
@@ -85,6 +101,14 @@ func GetModelNameTargets(context *generator.Context, args *args.Args, boilerplat
 		klog.V(5).Infof("Considering pkg %q", i)
 
 		pkg := context.Universe[i]
+
+		// Skip packages outside the bounding dirs — they are input
+		// dependencies needed for type resolution but should not have
+		// model name files generated (e.g. read-only module cache).
+		if !isWithinBoundingDirs(pkg.Path, args.ModelNameBoundingDirs) {
+			klog.V(3).Infof("Skipping model name generation for %q: outside --model-name-bounding-dirs", pkg.Path)
+			continue
+		}
 
 		openAPISchemaNamePackage, err := extractOpenAPISchemaNamePackage(pkg.Comments)
 		if err != nil {
