@@ -1,5 +1,5 @@
 /*
-Copyright 2020 The Kubernetes Authors.
+Copyright The Kubernetes Authors.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -18,10 +18,16 @@ package util
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	v1 "k8s.io/api/core/v1"
+	"k8s.io/component-base/metrics/testutil"
 	"k8s.io/kubernetes/pkg/volume"
+	"k8s.io/kubernetes/pkg/volume/util/types"
+	"k8s.io/utils/ptr"
 )
 
 func TestGetFullQualifiedPluginNameForVolume(t *testing.T) {
@@ -87,5 +93,45 @@ func TestGetFullQualifiedPluginNameForVolume(t *testing.T) {
 				t.Errorf("Case name: %s, GetFullQualifiedPluginNameForVolume, pluginName:%s, spec: %v, return:%s, want:%s", test.name, test.pluginName, test.spec, fullPluginName, test.wantFullName)
 			}
 		})
+	}
+}
+
+func TestOperationCompleteHook_StorageOperationMetric_CollectAndCompare(t *testing.T) {
+	StorageOperationMetric.Reset()
+
+	origTimeNow := timeNow
+	fixed := time.Unix(0, 0)
+	timeNow = func() time.Time { return fixed }
+	t.Cleanup(func() { timeNow = origTimeNow })
+
+	errNil := error(nil)
+	OperationCompleteHook("kubernetes.io/fake-plugin", "mount_volume")(types.CompleteFuncParam{Err: &errNil})
+
+	errFail := fmt.Errorf("test error")
+	OperationCompleteHook("kubernetes.io/fake-plugin", "unmount_volume")(types.CompleteFuncParam{Err: &errFail, Migrated: ptr.To(true)})
+
+	f, err := os.Open(filepath.Join("..", "..", "..", "test", "instrumentation", "testdata", "storage_operation_duration_seconds.prom"))
+	if err != nil {
+		t.Fatalf("failed to open golden metrics: %v", err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+
+	if err := testutil.CollectAndCompare(StorageOperationMetric, f, "storage_operation_duration_seconds"); err != nil {
+		t.Fatalf("unexpected metrics output: %v", err)
+	}
+}
+
+func TestRecordOperationLatencyMetric_VolumeOperationTotalSeconds_CollectAndCompare(t *testing.T) {
+	storageOperationEndToEndLatencyMetric.Reset()
+	RecordOperationLatencyMetric("kubernetes.io/fake-plugin", "mount_volume", 0.5)
+
+	f, err := os.Open(filepath.Join("..", "..", "..", "test", "instrumentation", "testdata", "volume_operation_total_seconds.prom"))
+	if err != nil {
+		t.Fatalf("failed to open golden metrics: %v", err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+
+	if err := testutil.CollectAndCompare(storageOperationEndToEndLatencyMetric, f, "volume_operation_total_seconds"); err != nil {
+		t.Fatalf("unexpected metrics output: %v", err)
 	}
 }

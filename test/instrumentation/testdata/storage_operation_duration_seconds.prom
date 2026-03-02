@@ -1,0 +1,34 @@
+# HELP storage_operation_duration_seconds [BETA] Storage operation duration
+# TYPE storage_operation_duration_seconds histogram
+storage_operation_duration_seconds_bucket{migrated="false",operation_name="mount_volume",status="success",volume_plugin="kubernetes.io/fake-plugin",le="0.1"} 1
+storage_operation_duration_seconds_bucket{migrated="false",operation_name="mount_volume",status="success",volume_plugin="kubernetes.io/fake-plugin",le="0.25"} 1
+storage_operation_duration_seconds_bucket{migrated="false",operation_name="mount_volume",status="success",volume_plugin="kubernetes.io/fake-plugin",le="0.5"} 1
+storage_operation_duration_seconds_bucket{migrated="false",operation_name="mount_volume",status="success",volume_plugin="kubernetes.io/fake-plugin",le="1"} 1
+storage_operation_duration_seconds_bucket{migrated="false",operation_name="mount_volume",status="success",volume_plugin="kubernetes.io/fake-plugin",le="2.5"} 1
+storage_operation_duration_seconds_bucket{migrated="false",operation_name="mount_volume",status="success",volume_plugin="kubernetes.io/fake-plugin",le="5"} 1
+storage_operation_duration_seconds_bucket{migrated="false",operation_name="mount_volume",status="success",volume_plugin="kubernetes.io/fake-plugin",le="10"} 1
+storage_operation_duration_seconds_bucket{migrated="false",operation_name="mount_volume",status="success",volume_plugin="kubernetes.io/fake-plugin",le="15"} 1
+storage_operation_duration_seconds_bucket{migrated="false",operation_name="mount_volume",status="success",volume_plugin="kubernetes.io/fake-plugin",le="25"} 1
+storage_operation_duration_seconds_bucket{migrated="false",operation_name="mount_volume",status="success",volume_plugin="kubernetes.io/fake-plugin",le="50"} 1
+storage_operation_duration_seconds_bucket{migrated="false",operation_name="mount_volume",status="success",volume_plugin="kubernetes.io/fake-plugin",le="120"} 1
+storage_operation_duration_seconds_bucket{migrated="false",operation_name="mount_volume",status="success",volume_plugin="kubernetes.io/fake-plugin",le="300"} 1
+storage_operation_duration_seconds_bucket{migrated="false",operation_name="mount_volume",status="success",volume_plugin="kubernetes.io/fake-plugin",le="600"} 1
+storage_operation_duration_seconds_bucket{migrated="false",operation_name="mount_volume",status="success",volume_plugin="kubernetes.io/fake-plugin",le="+Inf"} 1
+storage_operation_duration_seconds_sum{migrated="false",operation_name="mount_volume",status="success",volume_plugin="kubernetes.io/fake-plugin"} 0
+storage_operation_duration_seconds_count{migrated="false",operation_name="mount_volume",status="success",volume_plugin="kubernetes.io/fake-plugin"} 1
+storage_operation_duration_seconds_bucket{migrated="true",operation_name="unmount_volume",status="fail-unknown",volume_plugin="kubernetes.io/fake-plugin",le="0.1"} 1
+storage_operation_duration_seconds_bucket{migrated="true",operation_name="unmount_volume",status="fail-unknown",volume_plugin="kubernetes.io/fake-plugin",le="0.25"} 1
+storage_operation_duration_seconds_bucket{migrated="true",operation_name="unmount_volume",status="fail-unknown",volume_plugin="kubernetes.io/fake-plugin",le="0.5"} 1
+storage_operation_duration_seconds_bucket{migrated="true",operation_name="unmount_volume",status="fail-unknown",volume_plugin="kubernetes.io/fake-plugin",le="1"} 1
+storage_operation_duration_seconds_bucket{migrated="true",operation_name="unmount_volume",status="fail-unknown",volume_plugin="kubernetes.io/fake-plugin",le="2.5"} 1
+storage_operation_duration_seconds_bucket{migrated="true",operation_name="unmount_volume",status="fail-unknown",volume_plugin="kubernetes.io/fake-plugin",le="5"} 1
+storage_operation_duration_seconds_bucket{migrated="true",operation_name="unmount_volume",status="fail-unknown",volume_plugin="kubernetes.io/fake-plugin",le="10"} 1
+storage_operation_duration_seconds_bucket{migrated="true",operation_name="unmount_volume",status="fail-unknown",volume_plugin="kubernetes.io/fake-plugin",le="15"} 1
+storage_operation_duration_seconds_bucket{migrated="true",operation_name="unmount_volume",status="fail-unknown",volume_plugin="kubernetes.io/fake-plugin",le="25"} 1
+storage_operation_duration_seconds_bucket{migrated="true",operation_name="unmount_volume",status="fail-unknown",volume_plugin="kubernetes.io/fake-plugin",le="50"} 1
+storage_operation_duration_seconds_bucket{migrated="true",operation_name="unmount_volume",status="fail-unknown",volume_plugin="kubernetes.io/fake-plugin",le="120"} 1
+storage_operation_duration_seconds_bucket{migrated="true",operation_name="unmount_volume",status="fail-unknown",volume_plugin="kubernetes.io/fake-plugin",le="300"} 1
+storage_operation_duration_seconds_bucket{migrated="true",operation_name="unmount_volume",status="fail-unknown",volume_plugin="kubernetes.io/fake-plugin",le="600"} 1
+storage_operation_duration_seconds_bucket{migrated="true",operation_name="unmount_volume",status="fail-unknown",volume_plugin="kubernetes.io/fake-plugin",le="+Inf"} 1
+storage_operation_duration_seconds_sum{migrated="true",operation_name="unmount_volume",status="fail-unknown",volume_plugin="kubernetes.io/fake-plugin"} 0
+storage_operation_duration_seconds_count{migrated="true",operation_name="unmount_volume",status="fail-unknown",volume_plugin="kubernetes.io/fake-plugin"} 1

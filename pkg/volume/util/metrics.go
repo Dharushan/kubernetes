@@ -34,6 +34,8 @@ const (
 	statusFailUnknown = "fail-unknown"
 )
 
+var timeNow = time.Now
+
 /*
  * By default, all the following metrics are defined as falling under
  * ALPHA stability level https://github.com/kubernetes/enhancements/blob/master/keps/sig-instrumentation/1209-metrics-stability/kubernetes-control-plane-metrics-stability.md#stability-classes)
@@ -48,7 +50,7 @@ var StorageOperationMetric = metrics.NewHistogramVec(
 		Name:           "storage_operation_duration_seconds",
 		Help:           "Storage operation duration",
 		Buckets:        []float64{.1, .25, .5, 1, 2.5, 5, 10, 15, 25, 50, 120, 300, 600},
-		StabilityLevel: metrics.ALPHA,
+		StabilityLevel: metrics.BETA,
 	},
 	[]string{"volume_plugin", "operation_name", "status", "migrated"},
 )
@@ -58,7 +60,7 @@ var storageOperationEndToEndLatencyMetric = metrics.NewHistogramVec(
 		Name:           "volume_operation_total_seconds",
 		Help:           "Storage operation end to end duration in seconds",
 		Buckets:        []float64{.1, .25, .5, 1, 2.5, 5, 10, 15, 25, 50, 120, 300, 600},
-		StabilityLevel: metrics.ALPHA,
+		StabilityLevel: metrics.BETA,
 	},
 	[]string{"plugin_name", "operation_name"},
 )
@@ -88,9 +90,9 @@ func registerMetrics() {
 
 // OperationCompleteHook returns a hook to call when an operation is completed
 func OperationCompleteHook(plugin, operationName string) func(types.CompleteFuncParam) {
-	requestTime := time.Now()
+	requestTime := timeNow()
 	opComplete := func(c types.CompleteFuncParam) {
-		timeTaken := time.Since(requestTime).Seconds()
+		timeTaken := timeNow().Sub(requestTime).Seconds()
 		// Create metric with operation name and plugin name
 		status := statusSuccess
 		if *c.Err != nil {
