@@ -3416,7 +3416,7 @@ func TestRecordingMetrics(t *testing.T) {
 		{
 			name: "PlacementGenerate - Success",
 			action: func(ctx context.Context, f framework.Framework) {
-				f.RunPlacementGeneratorPlugins(ctx, state, nil, []fwk.NodeInfo{framework.NewNodeInfo()})
+				f.RunPlacementGeneratePlugins(ctx, state, nil, []fwk.NodeInfo{framework.NewNodeInfo()})
 			},
 			inject:             injectedResult{GeneratePlacementsResult: []*fwk.Placement{{}}},
 			wantExtensionPoint: "PlacementGenerate",
@@ -3484,7 +3484,7 @@ func TestRecordingMetrics(t *testing.T) {
 		{
 			name: "PlacementGenerate - Error",
 			action: func(ctx context.Context, f framework.Framework) {
-				f.RunPlacementGeneratorPlugins(ctx, state, nil, []fwk.NodeInfo{framework.NewNodeInfo()})
+				f.RunPlacementGeneratePlugins(ctx, state, nil, []fwk.NodeInfo{framework.NewNodeInfo()})
 			},
 			inject:             injectedResult{GeneratePlacementsStatus: int(fwk.Error)},
 			wantExtensionPoint: "PlacementGenerate",
@@ -4013,26 +4013,26 @@ func BuildNodeInfos(nodes []*v1.Node) []fwk.NodeInfo {
 	return res
 }
 
-type placementGeneratorPluginData struct {
+type placementGeneratePluginData struct {
 	wantNodes     []string
 	wantAncestors []string
 	placements    []string
 	status        *fwk.Status
 }
 
-type testPlacementGeneratorPlugin struct {
+type testPlacementGeneratePlugin struct {
 	name         string
 	t            *testing.T
 	placementMap map[string]fwk.Placement
 	reverseMap   map[fwk.Placement]string
-	pluginData   map[string]placementGeneratorPluginData
+	pluginData   map[string]placementGeneratePluginData
 }
 
-func (p *testPlacementGeneratorPlugin) Name() string {
+func (p *testPlacementGeneratePlugin) Name() string {
 	return p.name
 }
 
-func (p *testPlacementGeneratorPlugin) GeneratePlacements(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, parentPlacement *fwk.PlacementInfo) (*fwk.GeneratePlacementsResult, *fwk.Status) {
+func (p *testPlacementGeneratePlugin) GeneratePlacements(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, parentPlacement *fwk.PlacementInfo) (*fwk.GeneratePlacementsResult, *fwk.Status) {
 	parentPlacementName, ok := p.reverseMap[parentPlacement.Placement]
 	if !ok {
 		p.t.Fatalf("Parent placement provided to plugin %s not found", p.name)
@@ -4069,7 +4069,7 @@ func (p *testPlacementGeneratorPlugin) GeneratePlacements(ctx context.Context, s
 	return &fwk.GeneratePlacementsResult{Placements: childPlacements}, pluginData.status
 }
 
-func TestRunPlacementGeneratorPlugins(t *testing.T) {
+func TestRunPlacementGeneratePlugins(t *testing.T) {
 	type placementData struct {
 		nodes         []string
 		placementPath []string
@@ -4078,7 +4078,7 @@ func TestRunPlacementGeneratorPlugins(t *testing.T) {
 	tests := map[string]struct {
 		nodes          []*v1.Node
 		placements     map[string]fwk.Placement
-		plugins        []map[string]placementGeneratorPluginData
+		plugins        []map[string]placementGeneratePluginData
 		wantPlacements []placementData
 		wantStatusCode fwk.Code
 	}{
@@ -4091,7 +4091,7 @@ func TestRunPlacementGeneratorPlugins(t *testing.T) {
 			placements: map[string]fwk.Placement{
 				"initial": {},
 			},
-			plugins: []map[string]placementGeneratorPluginData{},
+			plugins: []map[string]placementGeneratePluginData{},
 			wantPlacements: []placementData{
 				{
 					nodes:         []string{"node1", "node2", "node3"},
@@ -4102,7 +4102,7 @@ func TestRunPlacementGeneratorPlugins(t *testing.T) {
 		},
 		"When no placements provided, plugins are not run": {
 			nodes: []*v1.Node{},
-			plugins: []map[string]placementGeneratorPluginData{
+			plugins: []map[string]placementGeneratePluginData{
 				{},
 			},
 			wantStatusCode: fwk.Unschedulable,
@@ -4119,21 +4119,21 @@ func TestRunPlacementGeneratorPlugins(t *testing.T) {
 				"k1:v2":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
 				"k2:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k2": "v1"})},
 			},
-			plugins: []map[string]placementGeneratorPluginData{
+			plugins: []map[string]placementGeneratePluginData{
 				{
-					"initial": placementGeneratorPluginData{
+					"initial": placementGeneratePluginData{
 						wantNodes:     []string{"node1", "node2", "node3"},
 						wantAncestors: []string{},
 						placements:    []string{"k1:v1", "k1:v2"},
 					},
 				},
 				{
-					"k1:v1": placementGeneratorPluginData{
+					"k1:v1": placementGeneratePluginData{
 						wantNodes:     []string{"node1", "node2"},
 						wantAncestors: []string{"initial"},
 						placements:    []string{"k2:v1"},
 					},
-					"k1:v2": placementGeneratorPluginData{
+					"k1:v2": placementGeneratePluginData{
 						wantNodes:     []string{"node3"},
 						wantAncestors: []string{"initial"},
 						placements:    []string{"k2:v1"},
@@ -4164,21 +4164,21 @@ func TestRunPlacementGeneratorPlugins(t *testing.T) {
 				"k1:v2":    {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
 				"k2:v1":    {NodeSelector: makeNodeSelector(map[string]string{"k2": "v1"})},
 			},
-			plugins: []map[string]placementGeneratorPluginData{
+			plugins: []map[string]placementGeneratePluginData{
 				{
-					"matchAll": placementGeneratorPluginData{
+					"matchAll": placementGeneratePluginData{
 						wantNodes:     []string{"node1", "node2", "node3"},
 						wantAncestors: []string{},
 						placements:    []string{"k1:v1", "matchAll"},
 					},
 				},
 				{
-					"k1:v1": placementGeneratorPluginData{
+					"k1:v1": placementGeneratePluginData{
 						wantNodes:     []string{"node1", "node2"},
 						wantAncestors: []string{"matchAll"},
 						placements:    []string{"k2:v1"},
 					},
-					"matchAll": placementGeneratorPluginData{
+					"matchAll": placementGeneratePluginData{
 						wantNodes:     []string{"node1", "node2", "node3"},
 						wantAncestors: []string{"matchAll"},
 						placements:    []string{"k2:v1"},
@@ -4209,16 +4209,16 @@ func TestRunPlacementGeneratorPlugins(t *testing.T) {
 				"k1:v2":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
 				"k2:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k2": "v1"})},
 			},
-			plugins: []map[string]placementGeneratorPluginData{
+			plugins: []map[string]placementGeneratePluginData{
 				{
-					"initial": placementGeneratorPluginData{
+					"initial": placementGeneratePluginData{
 						wantNodes:     []string{"node1", "node2", "node3"},
 						wantAncestors: []string{},
 						placements:    []string{"k1:v1", "k1:v2"},
 					},
 				},
 				{
-					"k1:v1": placementGeneratorPluginData{
+					"k1:v1": placementGeneratePluginData{
 						wantNodes:     []string{"node1", "node2"},
 						wantAncestors: []string{"initial"},
 						placements:    []string{"k2:v1"},
@@ -4244,16 +4244,16 @@ func TestRunPlacementGeneratorPlugins(t *testing.T) {
 				"k1:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v1"})},
 				"k1:v2":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
 			},
-			plugins: []map[string]placementGeneratorPluginData{
+			plugins: []map[string]placementGeneratePluginData{
 				{
-					"initial": placementGeneratorPluginData{
+					"initial": placementGeneratePluginData{
 						wantNodes:     []string{"node1", "node2", "node3"},
 						wantAncestors: []string{},
 						placements:    []string{"k1:v1", "k1:v2"},
 					},
 				},
 				{
-					"k1:v1": placementGeneratorPluginData{
+					"k1:v1": placementGeneratePluginData{
 						wantNodes:     []string{"node1", "node2"},
 						wantAncestors: []string{"initial"},
 						status:        fwk.NewStatus(fwk.Error, "error for test"),
@@ -4274,9 +4274,9 @@ func TestRunPlacementGeneratorPlugins(t *testing.T) {
 				"k1:v2":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
 				"k2:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
 			},
-			plugins: []map[string]placementGeneratorPluginData{
+			plugins: []map[string]placementGeneratePluginData{
 				{
-					"initial": placementGeneratorPluginData{
+					"initial": placementGeneratePluginData{
 						wantNodes:     []string{"node1", "node2", "node3"},
 						wantAncestors: []string{},
 						placements:    []string{"k1:v1", "k1:v2"},
@@ -4306,11 +4306,11 @@ func TestRunPlacementGeneratorPlugins(t *testing.T) {
 
 			r := make(Registry)
 			pluginSet := config.PluginSet{}
-			plugins := make([]*testPlacementGeneratorPlugin, len(tt.plugins))
+			plugins := make([]*testPlacementGeneratePlugin, len(tt.plugins))
 			for i, p := range tt.plugins {
 				pluginName := fmt.Sprintf("plugin[%d]", i)
 				pluginSet.Enabled = append(pluginSet.Enabled, config.Plugin{Name: pluginName})
-				plugins[i] = &testPlacementGeneratorPlugin{
+				plugins[i] = &testPlacementGeneratePlugin{
 					name:         pluginName,
 					t:            t,
 					placementMap: tt.placements,
@@ -4321,7 +4321,7 @@ func TestRunPlacementGeneratorPlugins(t *testing.T) {
 					return plugins[i], nil
 				})
 				if err != nil {
-					t.Fatalf("failed to register PlacementGeneratorPlugin")
+					t.Fatalf("failed to register PlacementGeneratePlugin")
 				}
 			}
 
@@ -4331,7 +4331,7 @@ func TestRunPlacementGeneratorPlugins(t *testing.T) {
 				t.Fatalf("Unexpected error during calling NewFramework, got %v", err)
 			}
 
-			result, status := fw.RunPlacementGeneratorPlugins(ctx, framework.NewCycleState(), nil, nodes)
+			result, status := fw.RunPlacementGeneratePlugins(ctx, framework.NewCycleState(), nil, nodes)
 
 			if status.Code() != tt.wantStatusCode {
 				t.Errorf("Unexpected status code, got %v, want %v", status.Code(), tt.wantStatusCode)

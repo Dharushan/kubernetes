@@ -717,7 +717,7 @@ type SignPlugin interface {
 	SignPod(ctx context.Context, pod *v1.Pod) ([]SignFragment, *Status)
 }
 
-// GeneratePlacementsResult represents the result of the PlacementGeneratorPlugin.
+// GeneratePlacementsResult represents the result of the PlacementGeneratePlugin.
 type GeneratePlacementsResult struct {
 	// Placements is the set of placements that the plugin wants to partition the resources into.
 	// The partitions can overlap, but should be unique.
@@ -727,8 +727,8 @@ type GeneratePlacementsResult struct {
 	Placements []*Placement
 }
 
-// PlacementGeneratorPlugin is an interface for plugins that generate candidate Placements.
-type PlacementGeneratorPlugin interface {
+// PlacementGeneratePlugin is an interface for plugins that generate candidate Placements.
+type PlacementGeneratePlugin interface {
 	Plugin
 
 	// GeneratePlacements generates a list of potential Placements for the given PodGroup within the parent placement.
