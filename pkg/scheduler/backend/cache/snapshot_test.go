@@ -822,10 +822,9 @@ func TestSnapshot_Placement(t *testing.T) {
 			}
 
 			tc.testFn(t, snapshot, &fwk.PlacementInfo{
-				Placement: fwk.Placement{
-					NodeSelector: &v1.NodeSelector{},
-				},
-				PlacementNodes: placementNodes,
+				AncestorPlacements: []*fwk.Placement{{}},
+				Placement:          fwk.Placement{},
+				PlacementNodes:     placementNodes,
 			})
 		})
 	}

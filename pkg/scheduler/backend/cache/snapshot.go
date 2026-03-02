@@ -302,7 +302,7 @@ func (s *Snapshot) forgetAllAssumedPods(logger klog.Logger) {
 // This function should only be used by the scheduler to limit the node candidates for scheduling.
 // This function is not thread safe, so it should be executed when no other routines can write/read from the snapshot.
 func (s *Snapshot) AssumePlacement(placement *fwk.PlacementInfo) error {
-	if placement.NodeSelector == nil {
+	if len(placement.AncestorPlacements) == 0 {
 		// nil selector means all nodes in the cluster
 		s.ForgetPlacement()
 		return nil
