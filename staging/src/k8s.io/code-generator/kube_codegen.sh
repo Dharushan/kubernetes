@@ -408,12 +408,14 @@ function kube::codegen::gen_openapi() {
             -name zz_generated.openapi.go \
             | xargs -0 rm -f
 
-        # Build the bounding-dirs flag so that model name files are only
+        # Build the bounding-dirs flags so that model name files are only
         # generated for the caller's own packages, not for read-only
         # dependency packages (e.g. k8s.io/apimachinery in the module cache).
-        local model_name_bounding=""
-        if [ -n "${output_model_name_file}" ] && [ "${#input_pkgs[@]}" -gt 0 ]; then
-            model_name_bounding="$(IFS=,; echo "${input_pkgs[*]}")"
+        local bounding_args=()
+        if [ -n "${output_model_name_file}" ]; then
+            for pkg in "${input_pkgs[@]}"; do
+                bounding_args+=(--model-name-bounding-dirs="${pkg}")
+            done
         fi
 
         "${GOBIN}/openapi-gen" \
@@ -424,7 +426,7 @@ function kube::codegen::gen_openapi() {
             --output-pkg "${out_pkg}" \
             --report-filename "${new_report}" \
             --output-model-name-file="${output_model_name_file}" \
-            ${model_name_bounding:+--model-name-bounding-dirs="${model_name_bounding}"} \
+            "${bounding_args[@]}" \
             "k8s.io/apimachinery/pkg/apis/meta/v1" \
             "k8s.io/apimachinery/pkg/runtime" \
             "k8s.io/apimachinery/pkg/version" \
