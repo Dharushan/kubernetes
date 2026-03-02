@@ -75,7 +75,7 @@ type frameworkImpl struct {
 	permitPlugins        []fwk.PermitPlugin
 	batchablePlugins     []fwk.SignPlugin
 
-	placementScorePlugins      []fwk.PlacementScorerPlugin
+	placementScorePlugins      []fwk.PlacementScorePlugin
 	placementScorePluginWeight map[string]int
 
 	// pluginsMap contains all plugins, by name.
@@ -450,7 +450,7 @@ func NewFramework(ctx context.Context, r Registry, profile *config.KubeScheduler
 	}
 
 	if utilfeature.DefaultFeatureGate.Enabled(features.TopologyAwareWorkloadScheduling) {
-		placementScoreWeights, err := getValidScoreWeights[fwk.PlacementScorerPlugin](f, append(profile.Plugins.PlacementScore.Enabled, profile.Plugins.MultiPoint.Enabled...))
+		placementScoreWeights, err := getValidScoreWeights[fwk.PlacementScorePlugin](f, append(profile.Plugins.PlacementScore.Enabled, profile.Plugins.MultiPoint.Enabled...))
 		if err != nil {
 			return nil, fmt.Errorf("placement score plugins: %w", err)
 		}
@@ -1456,7 +1456,7 @@ func (f *frameworkImpl) RunPlacementScorePlugins(ctx context.Context, state fwk.
 
 	allPlacementPluginScores := make([]fwk.PlacementPluginScores, len(podGroupAssignments))
 	numPlugins := len(f.placementScorePlugins)
-	plugins := make([]fwk.PlacementScorerPlugin, 0, numPlugins)
+	plugins := make([]fwk.PlacementScorePlugin, 0, numPlugins)
 	pluginToPlacementScores := make(map[string][]fwk.PlacementScore, numPlugins)
 	for _, pl := range f.placementScorePlugins {
 		plugins = append(plugins, pl)
@@ -1554,7 +1554,7 @@ func (f *frameworkImpl) RunPlacementScorePlugins(ctx context.Context, state fwk.
 	return allPlacementPluginScores, nil
 }
 
-func (f *frameworkImpl) runPlacementScorePlugin(ctx context.Context, pl fwk.PlacementScorerPlugin, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placement *fwk.PodGroupAssignments) (int64, *fwk.Status) {
+func (f *frameworkImpl) runPlacementScorePlugin(ctx context.Context, pl fwk.PlacementScorePlugin, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placement *fwk.PodGroupAssignments) (int64, *fwk.Status) {
 	if !state.ShouldRecordPluginMetrics() {
 		return pl.ScorePlacement(ctx, state, podGroup, placement)
 	}
@@ -1564,7 +1564,7 @@ func (f *frameworkImpl) runPlacementScorePlugin(ctx context.Context, pl fwk.Plac
 	return s, status
 }
 
-func (f *frameworkImpl) runPlacementScoreExtension(ctx context.Context, pl fwk.PlacementScorerPlugin, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placementScoreList []fwk.PlacementScore) *fwk.Status {
+func (f *frameworkImpl) runPlacementScoreExtension(ctx context.Context, pl fwk.PlacementScorePlugin, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placementScoreList []fwk.PlacementScore) *fwk.Status {
 	if !state.ShouldRecordPluginMetrics() {
 		return pl.PlacementScoreExtensions().NormalizePlacementScore(ctx, state, podGroup, placementScoreList)
 	}
@@ -2109,7 +2109,7 @@ func (f *frameworkImpl) ListPlugins() *config.Plugins {
 			if extName == "ScorePlugin" {
 				p.Weight = int32(f.scorePluginWeight[name])
 			}
-			if extName == "PlacementScorerPlugin" {
+			if extName == "PlacementScorePlugin" {
 				p.Weight = int32(f.placementScorePluginWeight[name])
 			}
 			cfgs = append(cfgs, p)

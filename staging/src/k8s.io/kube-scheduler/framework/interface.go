@@ -743,8 +743,8 @@ type PlacementScoreExtensions interface {
 	NormalizePlacementScore(ctx context.Context, state PodGroupCycleState, podGroup PodGroupInfo, placementScores []PlacementScore) *Status
 }
 
-// PlacementScorerPlugin is an interface for plugins that score feasible Placements.
-type PlacementScorerPlugin interface {
+// PlacementScorePlugin is an interface for plugins that score feasible Placements.
+type PlacementScorePlugin interface {
 	Plugin
 
 	// ScorePlacement calculates a score for a given Placement.

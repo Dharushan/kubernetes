@@ -815,6 +815,11 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 						{Name: testPlugin, Weight: 3},
 					},
 				},
+				PlacementScore: config.PluginSet{
+					Enabled: []config.Plugin{
+						{Name: testPlugin, Weight: 2},
+					},
+				},
 			},
 			wantPlugins: &config.Plugins{
 				QueueSort:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
@@ -834,7 +839,7 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 				PreBind:        config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 				Bind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 				PostBind:       config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin, Weight: 1}}},
+				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin, Weight: 2}}},
 			},
 		},
 		{
