@@ -435,7 +435,7 @@ func NewFramework(ctx context.Context, r Registry, profile *config.KubeScheduler
 		return nil, fmt.Errorf("at least one bind plugin is needed for profile with scheduler name %q", profile.SchedulerName)
 	}
 
-	podScoreWeights, err := getValidScoreWeights[fwk.ScorePlugin](f, append(profile.Plugins.Score.Enabled, profile.Plugins.MultiPoint.Enabled...))
+	podScoreWeights, err := getValidScoreWeights(f, reflect.TypeFor[fwk.ScorePlugin](), append(profile.Plugins.Score.Enabled, profile.Plugins.MultiPoint.Enabled...))
 	if err != nil {
 		return nil, fmt.Errorf("score plugins: %w", err)
 	}
@@ -450,7 +450,7 @@ func NewFramework(ctx context.Context, r Registry, profile *config.KubeScheduler
 	}
 
 	if utilfeature.DefaultFeatureGate.Enabled(features.TopologyAwareWorkloadScheduling) {
-		placementScoreWeights, err := getValidScoreWeights[fwk.PlacementScorePlugin](f, append(profile.Plugins.PlacementScore.Enabled, profile.Plugins.MultiPoint.Enabled...))
+		placementScoreWeights, err := getValidScoreWeights(f, reflect.TypeFor[fwk.PlacementScorePlugin](), append(profile.Plugins.PlacementScore.Enabled, profile.Plugins.MultiPoint.Enabled...))
 		if err != nil {
 			return nil, fmt.Errorf("placement score plugins: %w", err)
 		}
@@ -556,10 +556,9 @@ func (f *frameworkImpl) Close() error {
 // getValidScoreWeights makes sure that, between MultiPoint-Score plugin weights and individual Score
 // plugin weights there is not an overflow of MaxTotalScore.
 // T is the type of the plugin for which it's valid to define weight, such as Score or PlacementScore.
-func getValidScoreWeights[T any](f *frameworkImpl, plugins []config.Plugin) (map[string]int, error) {
+func getValidScoreWeights(f *frameworkImpl, pluginType reflect.Type, plugins []config.Plugin) (map[string]int, error) {
 	weights := make(map[string]int)
 	var totalPriority int64
-	pluginType := reflect.TypeFor[T]()
 	for _, e := range plugins {
 		pg := f.pluginsMap[e.Name]
 		if !reflect.TypeOf(pg).Implements(pluginType) {
