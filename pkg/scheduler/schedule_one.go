@@ -278,12 +278,6 @@ func (sched *Scheduler) schedulingAlgorithm(
 		// will fit due to the preemption. It is also possible that a different pod will schedule
 		// into the resources that were preempted, but this is harmless.
 
-		if podInfo.NeedsPodGroupScheduling && utilfeature.DefaultFeatureGate.Enabled(features.TopologyAwareWorkloadScheduling) {
-			// This case requires delayed preemption or workload preemption to effectively preempt pods, which is not yet implemented
-			logger.V(3).Info("Using placement-based pod group scheduling, no preemption will be performed", "pod", klog.KObj(pod))
-			return ScheduleResult{nominatingInfo: clearNominatedNode}, fwk.NewStatus(fwk.Unschedulable).WithError(err)
-		}
-
 		if !schedFramework.HasPostFilterPlugins() {
 			logger.V(3).Info("No PostFilter plugins are registered, so no preemption will be performed")
 			return ScheduleResult{nominatingInfo: clearNominatedNode}, fwk.NewStatus(fwk.Unschedulable).WithError(err)

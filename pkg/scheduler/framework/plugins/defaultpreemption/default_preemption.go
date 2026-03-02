@@ -317,6 +317,10 @@ func (pl *DefaultPreemption) SelectVictimsOnNode(
 //     Currently we check the node that is nominated for this pod, and as long as there are
 //     terminating pods on this node, we don't attempt to preempt more pods.
 func (pl *DefaultPreemption) PodEligibleToPreemptOthers(_ context.Context, pod *v1.Pod, nominatedNodeStatus *fwk.Status) (bool, string) {
+	if pod.Spec.WorkloadRef != nil && pl.fts.EnableTopologyAwareWorkloadScheduling {
+		// This case requires delayed preemption or workload preemption to effectively preempt pods, which is not yet implemented
+		return false, "not eligible due to placement-based scheduling limitation."
+	}
 	if pod.Spec.PreemptionPolicy != nil && *pod.Spec.PreemptionPolicy == v1.PreemptNever {
 		return false, "not eligible due to preemptionPolicy=Never."
 	}
