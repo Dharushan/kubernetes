@@ -34,6 +34,12 @@ const (
 	// and removed when node has enough memory.
 	TaintNodeMemoryPressure = "node.kubernetes.io/memory-pressure"
 
+	// TaintNodeSystemMemoryContentionPressure will be added when node has system memory contention pressure
+	TaintNodeSystemMemoryContentionPressure = "node.kubernetes.io/memory-contention-pressure"
+
+	// TaintNodeSystemDiskContentionPressure will be added when node has system disk contention pressure
+	TaintNodeSystemDiskContentionPressure = "node.kubernetes.io/disk-contention-pressure"
+
 	// TaintNodeDiskPressure will be added when node has disk pressure
 	// and removed when node has enough disk.
 	TaintNodeDiskPressure = "node.kubernetes.io/disk-pressure"
