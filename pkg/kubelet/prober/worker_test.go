@@ -908,6 +908,7 @@ func TestChangeContainerStatusOnKubeletRestart(t *testing.T) {
 		probeType      probeType
 		initialValue   results.Result
 		expectSet      bool
+		isSidecar      bool
 	}{
 		{
 			name:           "feature enabled, is restart, readiness",
@@ -1002,6 +1003,34 @@ func TestChangeContainerStatusOnKubeletRestart(t *testing.T) {
 			initialValue:   results.Unknown,
 			expectSet:      true,
 		},
+		// Sidecar tests - regression for https://github.com/kubernetes/kubernetes/issues/136910
+		{
+			name:           "feature disabled, is restart, startup, sidecar",
+			featureEnabled: false,
+			isRestart:      true,
+			probeType:      startup,
+			initialValue:   results.Unknown,
+			expectSet:      true,
+			isSidecar:      true,
+		},
+		{
+			name:           "feature disabled, is restart, liveness, sidecar",
+			featureEnabled: false,
+			isRestart:      true,
+			probeType:      liveness,
+			initialValue:   results.Success,
+			expectSet:      true,
+			isSidecar:      true,
+		},
+		{
+			name:           "feature disabled, is restart, readiness, sidecar",
+			featureEnabled: false,
+			isRestart:      true,
+			probeType:      readiness,
+			initialValue:   results.Failure,
+			expectSet:      true,
+			isSidecar:      true,
+		},
 	}
 
 	for _, tc := range tests {
@@ -1009,20 +1038,41 @@ func TestChangeContainerStatusOnKubeletRestart(t *testing.T) {
 			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.ChangeContainerStatusOnKubeletRestart, tc.featureEnabled)
 
 			m := newTestManager()
-			podStatus := getTestRunningStatus()
-			podStatus.ContainerStatuses[0].ContainerID = "test://container-id"
-			if tc.isRestart {
-				podStatus.ContainerStatuses[0].State.Running.StartedAt = metav1.Time{Time: m.start.Add(-5 * time.Minute)}
-			} else {
-				podStatus.ContainerStatuses[0].State.Running.StartedAt = metav1.Time{Time: m.start.Add(5 * time.Minute)}
-			}
 
-			w := newTestWorker(m, tc.probeType, v1.Probe{InitialDelaySeconds: 1000})
-			m.statusManager.SetPodStatus(logger, w.pod, podStatus)
+			var w *worker
+			var containerID kubecontainer.ContainerID
+
+			if tc.isSidecar {
+				w = newTestWorkerWithRestartableInitContainer(m, tc.probeType)
+				w.spec = &v1.Probe{InitialDelaySeconds: 1000}
+				// For sidecar, we need init container status
+				podStatus := getTestRunningStatus()
+				// Move container from regular to init containers (it's a sidecar)
+				podStatus.InitContainerStatuses = []v1.ContainerStatus{podStatus.ContainerStatuses[0]}
+				podStatus.ContainerStatuses = nil
+				podStatus.InitContainerStatuses[0].ContainerID = "test://container-id"
+				if tc.isRestart {
+					podStatus.InitContainerStatuses[0].State.Running.StartedAt = metav1.Time{Time: m.start.Add(-5 * time.Minute)}
+				} else {
+					podStatus.InitContainerStatuses[0].State.Running.StartedAt = metav1.Time{Time: m.start.Add(5 * time.Minute)}
+				}
+				m.statusManager.SetPodStatus(logger, w.pod, podStatus)
+				containerID = kubecontainer.ParseContainerID(podStatus.InitContainerStatuses[0].ContainerID)
+			} else {
+				podStatus := getTestRunningStatus()
+				podStatus.ContainerStatuses[0].ContainerID = "test://container-id"
+				if tc.isRestart {
+					podStatus.ContainerStatuses[0].State.Running.StartedAt = metav1.Time{Time: m.start.Add(-5 * time.Minute)}
+				} else {
+					podStatus.ContainerStatuses[0].State.Running.StartedAt = metav1.Time{Time: m.start.Add(5 * time.Minute)}
+				}
+				w = newTestWorker(m, tc.probeType, v1.Probe{InitialDelaySeconds: 1000})
+				m.statusManager.SetPodStatus(logger, w.pod, podStatus)
+				containerID = kubecontainer.ParseContainerID(podStatus.ContainerStatuses[0].ContainerID)
+			}
 
 			w.doProbe(ctx)
 
-			containerID := kubecontainer.ParseContainerID(podStatus.ContainerStatuses[0].ContainerID)
 			result, ok := resultsManager(m, tc.probeType).Get(containerID)
 
 			if ok != tc.expectSet {
