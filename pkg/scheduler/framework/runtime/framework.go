@@ -1897,13 +1897,13 @@ func (f *frameworkImpl) runChainedPlacementGeneratePlugin(ctx context.Context, p
 			if status.IsRejected() {
 				return nil, status.WithPlugin(pl.Name())
 			}
-			return nil, fwk.AsStatus(fmt.Errorf("running PlacementGenerate plugin %q: %w", pl.Name(), status.AsError())).WithPlugin(pl.Name())
+			return nil, fwk.AsStatus(fmt.Errorf("running PlacementGenerate plugin %q: %w", pl.Name(), status.AsError()))
 		}
 
 		for _, p := range generatePlacementsResult.Placements {
 			matchingNodes, err := filterNodesMatchingSelector(parent.PlacementNodes, p.NodeSelector)
 			if err != nil {
-				return nil, fwk.AsStatus(fmt.Errorf("invalid selector from plugin %q: %w", pl.Name(), err)).WithPlugin(pl.Name())
+				return nil, fwk.AsStatus(fmt.Errorf("matching nodes against selector for plugin %q: %w", pl.Name(), err))
 			}
 
 			// Only propagate placements that actually have feasible nodes

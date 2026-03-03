@@ -4014,14 +4014,15 @@ func BuildNodeInfos(nodes []*v1.Node) []fwk.NodeInfo {
 }
 
 type placementGeneratePluginData struct {
-	wantNodes     []string
-	wantAncestors []string
-	placements    []string
-	status        *fwk.Status
+	wantNodes           []string
+	wantAncestors       []string
+	generatedPlacements []string
+	status              *fwk.Status
 }
 
 type testPlacementGeneratePlugin struct {
 	name         string
+	verifyFn     func(placement *fwk.PlacementInfo)
 	t            *testing.T
 	placementMap map[string]fwk.Placement
 	reverseMap   map[fwk.Placement]string
@@ -4033,6 +4034,7 @@ func (p *testPlacementGeneratePlugin) Name() string {
 }
 
 func (p *testPlacementGeneratePlugin) GeneratePlacements(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, parentPlacement *fwk.PlacementInfo) (*fwk.GeneratePlacementsResult, *fwk.Status) {
+
 	parentPlacementName, ok := p.reverseMap[parentPlacement.Placement]
 	if !ok {
 		p.t.Fatalf("Parent placement provided to plugin %s not found", p.name)
@@ -4058,11 +4060,11 @@ func (p *testPlacementGeneratePlugin) GeneratePlacements(ctx context.Context, st
 		p.t.Errorf("Unexpected parent placement ancestors for plugin %s and parent placement %s (-want,+got):\n%s", p.name, parentPlacementName, diff)
 	}
 
-	childPlacements := make([]*fwk.Placement, len(pluginData.placements))
-	for i, placementName := range pluginData.placements {
+	childPlacements := make([]*fwk.Placement, len(pluginData.generatedPlacements))
+	for i, placementName := range pluginData.generatedPlacements {
 		childPlacement, ok := p.placementMap[placementName]
 		if !ok {
-			p.t.Fatalf("Child placement %s not found", placementName)
+			p.t.Fatalf("Child placement %s not found when building placements for %s", placementName, p.name)
 		}
 		childPlacements[i] = &childPlacement
 	}
@@ -4076,22 +4078,22 @@ func TestRunPlacementGeneratePlugins(t *testing.T) {
 	}
 
 	tests := map[string]struct {
-		nodes          []*v1.Node
-		placements     map[string]fwk.Placement
-		plugins        []map[string]placementGeneratePluginData
-		wantPlacements []placementData
-		wantStatusCode fwk.Code
+		nodesInCluster  []*v1.Node
+		namedPlacements map[string]fwk.Placement
+		pluginsData     []map[string]placementGeneratePluginData
+		wantPlacements  []placementData
+		wantStatusCode  fwk.Code
 	}{
 		"When no plugins provided, returns initial placements": {
-			nodes: []*v1.Node{
+			nodesInCluster: []*v1.Node{
 				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
 				st.MakeNode().Name("node2").Label("k1", "v1").Obj(),
 				st.MakeNode().Name("node3").Label("k1", "v2").Obj(),
 			},
-			placements: map[string]fwk.Placement{
+			namedPlacements: map[string]fwk.Placement{
 				"initial": {},
 			},
-			plugins: []map[string]placementGeneratePluginData{},
+			pluginsData: []map[string]placementGeneratePluginData{},
 			wantPlacements: []placementData{
 				{
 					nodes:         []string{"node1", "node2", "node3"},
@@ -4101,42 +4103,42 @@ func TestRunPlacementGeneratePlugins(t *testing.T) {
 			wantStatusCode: fwk.Success,
 		},
 		"When no placements provided, plugins are not run": {
-			nodes: []*v1.Node{},
-			plugins: []map[string]placementGeneratePluginData{
+			nodesInCluster: []*v1.Node{},
+			pluginsData: []map[string]placementGeneratePluginData{
 				{},
 			},
 			wantStatusCode: fwk.Unschedulable,
 		},
 		"Chains plugins": {
-			nodes: []*v1.Node{
+			nodesInCluster: []*v1.Node{
 				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
 				st.MakeNode().Name("node2").Label("k1", "v1").Label("k2", "v1").Obj(),
 				st.MakeNode().Name("node3").Label("k1", "v2").Label("k2", "v1").Obj(),
 			},
-			placements: map[string]fwk.Placement{
+			namedPlacements: map[string]fwk.Placement{
 				"initial": {},
 				"k1:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v1"})},
 				"k1:v2":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
 				"k2:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k2": "v1"})},
 			},
-			plugins: []map[string]placementGeneratePluginData{
+			pluginsData: []map[string]placementGeneratePluginData{
 				{
 					"initial": placementGeneratePluginData{
-						wantNodes:     []string{"node1", "node2", "node3"},
-						wantAncestors: []string{},
-						placements:    []string{"k1:v1", "k1:v2"},
+						wantNodes:           []string{"node1", "node2", "node3"},
+						wantAncestors:       []string{},
+						generatedPlacements: []string{"k1:v1", "k1:v2"},
 					},
 				},
 				{
 					"k1:v1": placementGeneratePluginData{
-						wantNodes:     []string{"node1", "node2"},
-						wantAncestors: []string{"initial"},
-						placements:    []string{"k2:v1"},
+						wantNodes:           []string{"node1", "node2"},
+						wantAncestors:       []string{"initial"},
+						generatedPlacements: []string{"k2:v1"},
 					},
 					"k1:v2": placementGeneratePluginData{
-						wantNodes:     []string{"node3"},
-						wantAncestors: []string{"initial"},
-						placements:    []string{"k2:v1"},
+						wantNodes:           []string{"node3"},
+						wantAncestors:       []string{"initial"},
+						generatedPlacements: []string{"k2:v1"},
 					},
 				},
 			},
@@ -4153,35 +4155,35 @@ func TestRunPlacementGeneratePlugins(t *testing.T) {
 			wantStatusCode: fwk.Success,
 		},
 		"Matches all nodes for nil selector": {
-			nodes: []*v1.Node{
+			nodesInCluster: []*v1.Node{
 				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
 				st.MakeNode().Name("node2").Label("k1", "v1").Label("k2", "v1").Obj(),
 				st.MakeNode().Name("node3").Label("k1", "v2").Obj(),
 			},
-			placements: map[string]fwk.Placement{
+			namedPlacements: map[string]fwk.Placement{
 				"matchAll": {NodeSelector: nil},
 				"k1:v1":    {NodeSelector: makeNodeSelector(map[string]string{"k1": "v1"})},
 				"k1:v2":    {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
 				"k2:v1":    {NodeSelector: makeNodeSelector(map[string]string{"k2": "v1"})},
 			},
-			plugins: []map[string]placementGeneratePluginData{
+			pluginsData: []map[string]placementGeneratePluginData{
 				{
 					"matchAll": placementGeneratePluginData{
-						wantNodes:     []string{"node1", "node2", "node3"},
-						wantAncestors: []string{},
-						placements:    []string{"k1:v1", "matchAll"},
+						wantNodes:           []string{"node1", "node2", "node3"},
+						wantAncestors:       []string{},
+						generatedPlacements: []string{"k1:v1", "matchAll"},
 					},
 				},
 				{
 					"k1:v1": placementGeneratePluginData{
-						wantNodes:     []string{"node1", "node2"},
-						wantAncestors: []string{"matchAll"},
-						placements:    []string{"k2:v1"},
+						wantNodes:           []string{"node1", "node2"},
+						wantAncestors:       []string{"matchAll"},
+						generatedPlacements: []string{"k2:v1"},
 					},
 					"matchAll": placementGeneratePluginData{
-						wantNodes:     []string{"node1", "node2", "node3"},
-						wantAncestors: []string{"matchAll"},
-						placements:    []string{"k2:v1"},
+						wantNodes:           []string{"node1", "node2", "node3"},
+						wantAncestors:       []string{"matchAll"},
+						generatedPlacements: []string{"k2:v1"},
 					},
 				},
 			},
@@ -4198,30 +4200,30 @@ func TestRunPlacementGeneratePlugins(t *testing.T) {
 			wantStatusCode: fwk.Success,
 		},
 		"Filters out placements that resolve to zero nodes": {
-			nodes: []*v1.Node{
+			nodesInCluster: []*v1.Node{
 				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
 				st.MakeNode().Name("node2").Label("k1", "v1").Label("k2", "v1").Obj(),
 				st.MakeNode().Name("node3").Label("k1", "v3").Obj(),
 			},
-			placements: map[string]fwk.Placement{
+			namedPlacements: map[string]fwk.Placement{
 				"initial": {},
 				"k1:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v1"})},
 				"k1:v2":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
 				"k2:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k2": "v1"})},
 			},
-			plugins: []map[string]placementGeneratePluginData{
+			pluginsData: []map[string]placementGeneratePluginData{
 				{
 					"initial": placementGeneratePluginData{
-						wantNodes:     []string{"node1", "node2", "node3"},
-						wantAncestors: []string{},
-						placements:    []string{"k1:v1", "k1:v2"},
+						wantNodes:           []string{"node1", "node2", "node3"},
+						wantAncestors:       []string{},
+						generatedPlacements: []string{"k1:v1", "k1:v2"},
 					},
 				},
 				{
 					"k1:v1": placementGeneratePluginData{
-						wantNodes:     []string{"node1", "node2"},
-						wantAncestors: []string{"initial"},
-						placements:    []string{"k2:v1"},
+						wantNodes:           []string{"node1", "node2"},
+						wantAncestors:       []string{"initial"},
+						generatedPlacements: []string{"k2:v1"},
 					},
 				},
 			},
@@ -4234,22 +4236,22 @@ func TestRunPlacementGeneratePlugins(t *testing.T) {
 			wantStatusCode: fwk.Success,
 		},
 		"Stops when one plugin fails": {
-			nodes: []*v1.Node{
+			nodesInCluster: []*v1.Node{
 				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
 				st.MakeNode().Name("node2").Label("k1", "v1").Label("k2", "v1").Obj(),
 				st.MakeNode().Name("node3").Label("k1", "v2").Obj(),
 			},
-			placements: map[string]fwk.Placement{
+			namedPlacements: map[string]fwk.Placement{
 				"initial": {},
 				"k1:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v1"})},
 				"k1:v2":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
 			},
-			plugins: []map[string]placementGeneratePluginData{
+			pluginsData: []map[string]placementGeneratePluginData{
 				{
 					"initial": placementGeneratePluginData{
-						wantNodes:     []string{"node1", "node2", "node3"},
-						wantAncestors: []string{},
-						placements:    []string{"k1:v1", "k1:v2"},
+						wantNodes:           []string{"node1", "node2", "node3"},
+						wantAncestors:       []string{},
+						generatedPlacements: []string{"k1:v1", "k1:v2"},
 					},
 				},
 				{
@@ -4263,23 +4265,23 @@ func TestRunPlacementGeneratePlugins(t *testing.T) {
 			wantStatusCode: fwk.Error,
 		},
 		"Stops when all placements resolve to zero nodes": {
-			nodes: []*v1.Node{
+			nodesInCluster: []*v1.Node{
 				st.MakeNode().Name("node1").Label("k1", "v3").Obj(),
 				st.MakeNode().Name("node2").Label("k1", "v3").Label("k2", "v1").Obj(),
 				st.MakeNode().Name("node3").Label("k1", "v4").Obj(),
 			},
-			placements: map[string]fwk.Placement{
+			namedPlacements: map[string]fwk.Placement{
 				"initial": {},
 				"k1:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v1"})},
 				"k1:v2":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
 				"k2:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
 			},
-			plugins: []map[string]placementGeneratePluginData{
+			pluginsData: []map[string]placementGeneratePluginData{
 				{
 					"initial": placementGeneratePluginData{
-						wantNodes:     []string{"node1", "node2", "node3"},
-						wantAncestors: []string{},
-						placements:    []string{"k1:v1", "k1:v2"},
+						wantNodes:           []string{"node1", "node2", "node3"},
+						wantAncestors:       []string{},
+						generatedPlacements: []string{"k1:v1", "k1:v2"},
 					},
 				},
 				{},
@@ -4292,28 +4294,28 @@ func TestRunPlacementGeneratePlugins(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, ctx := ktesting.NewTestContext(t)
 
-			nodes := make([]fwk.NodeInfo, len(tt.nodes))
+			nodes := make([]fwk.NodeInfo, len(tt.nodesInCluster))
 
-			for i, node := range tt.nodes {
+			for i, node := range tt.nodesInCluster {
 				nodes[i] = framework.NewNodeInfo()
 				nodes[i].SetNode(node)
 			}
 
 			reversePlacementMap := make(map[fwk.Placement]string)
-			for placementName, placement := range tt.placements {
+			for placementName, placement := range tt.namedPlacements {
 				reversePlacementMap[placement] = placementName
 			}
 
 			r := make(Registry)
 			pluginSet := config.PluginSet{}
-			plugins := make([]*testPlacementGeneratePlugin, len(tt.plugins))
-			for i, p := range tt.plugins {
+			plugins := make([]*testPlacementGeneratePlugin, len(tt.pluginsData))
+			for i, p := range tt.pluginsData {
 				pluginName := fmt.Sprintf("plugin[%d]", i)
 				pluginSet.Enabled = append(pluginSet.Enabled, config.Plugin{Name: pluginName})
 				plugins[i] = &testPlacementGeneratePlugin{
 					name:         pluginName,
 					t:            t,
-					placementMap: tt.placements,
+					placementMap: tt.namedPlacements,
 					reverseMap:   reversePlacementMap,
 					pluginData:   p,
 				}
