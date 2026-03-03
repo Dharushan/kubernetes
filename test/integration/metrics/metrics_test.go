@@ -42,6 +42,7 @@ import (
 	restclient "k8s.io/client-go/rest"
 	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	compbasemetrics "k8s.io/component-base/metrics"
+	metricsfeatures "k8s.io/component-base/metrics/features"
 	"k8s.io/component-base/metrics/testutil"
 	kubeapiservertesting "k8s.io/kubernetes/cmd/kube-apiserver/app/testing"
 	"k8s.io/kubernetes/test/integration/framework"
@@ -733,4 +734,63 @@ func parseMetric(r io.Reader, name string) (*dto.MetricFamily, error) {
 		}
 	}
 	return nil, fmt.Errorf("Metric not found %q", name)
+}
+
+// TestAPIServerNativeHistogramMetrics verifies that native histogram metrics are properly
+// exposed when the NativeHistograms feature gate is enabled.
+func TestAPIServerNativeHistogramMetrics(t *testing.T) {
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, metricsfeatures.NativeHistograms, true)
+
+	s := kubeapiservertesting.StartTestServerOrDie(t, nil, framework.DefaultTestServerFlags(), framework.SharedEtcd())
+	defer s.TearDownFn()
+
+	// Make a request to ensure histogram metrics have data
+	client := clientset.NewForConfigOrDie(s.ClientConfig)
+	if _, err := client.CoreV1().Pods(metav1.NamespaceDefault).List(context.TODO(), metav1.ListOptions{}); err != nil {
+		t.Fatalf("unexpected error getting pods: %v", err)
+	}
+
+	transport, err := restclient.TransportFor(s.ClientConfig)
+	if err != nil {
+		t.Fatalf("failed to create transport: %v", err)
+	}
+	httpClient := &http.Client{Transport: transport}
+
+	// Scrape metrics in protobuf format to get native histogram data
+	histogramMetric := "apiserver_request_duration_seconds"
+	metrics, err := testutil.ScrapeMetricsProto(s.ClientConfig.Host+"/metrics", httpClient)
+	if err != nil {
+		t.Fatalf("failed to scrape metrics: %v", err)
+	}
+
+	mf, ok := metrics[histogramMetric]
+	if !ok {
+		t.Fatalf("metric %q not found", histogramMetric)
+	}
+
+	// Get native histogram info
+	info, err := testutil.GetNativeHistogramInfo(mf, nil)
+	if err != nil {
+		t.Fatalf("failed to get histogram info: %v", err)
+	}
+
+	if !info.HasNativeHistogram {
+		t.Errorf("expected native histogram data to be present when feature is enabled")
+	}
+
+	// If there are observations, PositiveSpan should have data for positive durations
+	if info.SampleCount > 0 && info.PositiveSpanCount == 0 {
+		t.Errorf("expected PositiveSpan data for histogram with observations")
+	}
+
+	// Verify classic histogram buckets are still exposed
+	textMetrics, err := scrapeMetrics(s)
+	if err != nil {
+		t.Fatalf("failed to scrape text metrics: %v", err)
+	}
+	checkForExpectedMetrics(t, textMetrics, []string{
+		"apiserver_request_duration_seconds_bucket",
+		"apiserver_request_duration_seconds_sum",
+		"apiserver_request_duration_seconds_count",
+	})
 }
