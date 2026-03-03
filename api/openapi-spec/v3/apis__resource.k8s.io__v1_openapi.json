@@ -388,6 +388,19 @@
             "description": "Name is unique identifier among all devices managed by the driver in the pool. It must be a DNS label.",
             "type": "string"
           },
+          "nativeResourceMappings": {
+            "description": "NativeResourceMappings defines the native resource (CPU, Memory, Hugepages) footprint of this device. This includes resources provided by the device acting as a source (e.g., a CPU DRA driver exposing CPUs on a NUMA node as a device) or native resources required as a dependency (e.g., a GPU requiring host memory or CPU to function).",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/io.k8s.api.resource.v1.NativeResourceMapping"
+                }
+              ],
+              "default": {}
+            },
+            "type": "array",
+            "x-kubernetes-list-type": "atomic"
+          },
           "nodeName": {
             "description": "NodeName identifies the node where the device is available.\n\nMust only be set if Spec.PerDeviceNodeSelection is set to true. At most one of NodeName, NodeSelector and AllNodes can be set.",
             "type": "string"
@@ -718,6 +731,10 @@
           "extendedResourceName": {
             "description": "ExtendedResourceName is the extended resource name for the devices of this class. The devices of this class can be used to satisfy a pod's extended resource requests. It has the same format as the name of a pod's extended resource. It should be unique among all the device classes in a cluster. If two device classes have the same name, then the class created later is picked to satisfy a pod's extended resource requests. If two classes are created at the same time, then the name of the class lexicographically sorted first is picked.\n\nThis is an alpha field.",
             "type": "string"
+          },
+          "managesNativeResources": {
+            "description": "ManagesNativeResources indicates if devices of this class manages native resources like cpu, memory and/or hugepages.",
+            "type": "boolean"
           },
           "selectors": {
             "description": "Each selector must be satisfied by a device which is claimed via this class.",
@@ -1094,6 +1111,48 @@
         "required": [
           "deviceClassName"
         ],
+        "type": "object"
+      },
+      "io.k8s.api.resource.v1.NativeResourceMapping": {
+        "description": "NativeResourceMapping associates a native resource name with its mapping.",
+        "properties": {
+          "quantityFrom": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/io.k8s.api.resource.v1.NativeResourceQuantity"
+              }
+            ],
+            "default": {},
+            "description": "QuantityFrom defines how the quantity of the native resource is determined."
+          },
+          "resourceName": {
+            "default": "",
+            "description": "ResourceName is the name of the native resource (e.g., \"cpu\", \"memory\", \"hugepages-1Gi\").",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resourceName",
+          "quantityFrom"
+        ],
+        "type": "object"
+      },
+      "io.k8s.api.resource.v1.NativeResourceQuantity": {
+        "description": "NativeResourceQuantity defines the method to identify how we obtain native resource quantity from the Claim. Atleast one of PerInstanceQuantity or Capacity must be specified.",
+        "properties": {
+          "capacity": {
+            "description": "Capacity indicates that the native resource quantity is tied to a capacity defined in the device's capacity map. The native resource quantity is derived from the ResourceClaim based on the key defined here.",
+            "type": "string"
+          },
+          "perInstanceQuantity": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/io.k8s.apimachinery.pkg.api.resource.Quantity"
+              }
+            ],
+            "description": "PerInstanceQuantity specifies a fixed amount of the native resource for each allocated instance of this device. This is used when the quantity is constant per device, such as a CPU core providing 1 CPU or a GPU requiring 2Gi of host memory."
+          }
+        },
         "type": "object"
       },
       "io.k8s.api.resource.v1.NetworkDeviceData": {

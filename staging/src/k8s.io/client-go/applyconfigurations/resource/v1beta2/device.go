@@ -113,6 +113,12 @@ type DeviceApplyConfiguration struct {
 	// If AllowMultipleAllocations is set to true, the device can be allocated more than once,
 	// and all of its capacity is consumable, regardless of whether the requestPolicy is defined or not.
 	AllowMultipleAllocations *bool `json:"allowMultipleAllocations,omitempty"`
+	// NativeResourceMappings defines the native resource (CPU, Memory, Hugepages)
+	// footprint of this device. This includes resources provided by the device
+	// acting as a source (e.g., a CPU DRA driver exposing CPUs on a NUMA node
+	// as a device) or native resources required as a dependency (e.g., a GPU
+	// requiring host memory or CPU to function).
+	NativeResourceMappings []NativeResourceMappingApplyConfiguration `json:"nativeResourceMappings,omitempty"`
 }
 
 // DeviceApplyConfiguration constructs a declarative configuration of the Device type for use with
@@ -240,5 +246,18 @@ func (b *DeviceApplyConfiguration) WithBindingFailureConditions(values ...string
 // If called multiple times, the AllowMultipleAllocations field is set to the value of the last call.
 func (b *DeviceApplyConfiguration) WithAllowMultipleAllocations(value bool) *DeviceApplyConfiguration {
 	b.AllowMultipleAllocations = &value
+	return b
+}
+
+// WithNativeResourceMappings adds the given value to the NativeResourceMappings field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the NativeResourceMappings field.
+func (b *DeviceApplyConfiguration) WithNativeResourceMappings(values ...*NativeResourceMappingApplyConfiguration) *DeviceApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithNativeResourceMappings")
+		}
+		b.NativeResourceMappings = append(b.NativeResourceMappings, *values[i])
+	}
 	return b
 }

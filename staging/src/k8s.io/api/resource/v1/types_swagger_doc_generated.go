@@ -126,6 +126,7 @@ var map_Device = map[string]string{
 	"bindingConditions":        "BindingConditions defines the conditions for proceeding with binding. All of these conditions must be set in the per-device status conditions with a value of True to proceed with binding the pod to the node while scheduling the pod.\n\nThe maximum number of binding conditions is 4.\n\nThe conditions must be a valid condition type string.\n\nThis is an alpha field and requires enabling the DRADeviceBindingConditions and DRAResourceClaimDeviceStatus feature gates.",
 	"bindingFailureConditions": "BindingFailureConditions defines the conditions for binding failure. They may be set in the per-device status conditions. If any is set to \"True\", a binding failure occurred.\n\nThe maximum number of binding failure conditions is 4.\n\nThe conditions must be a valid condition type string.\n\nThis is an alpha field and requires enabling the DRADeviceBindingConditions and DRAResourceClaimDeviceStatus feature gates.",
 	"allowMultipleAllocations": "AllowMultipleAllocations marks whether the device is allowed to be allocated to multiple DeviceRequests.\n\nIf AllowMultipleAllocations is set to true, the device can be allocated more than once, and all of its capacity is consumable, regardless of whether the requestPolicy is defined or not.",
+	"nativeResourceMappings":   "NativeResourceMappings defines the native resource (CPU, Memory, Hugepages) footprint of this device. This includes resources provided by the device acting as a source (e.g., a CPU DRA driver exposing CPUs on a NUMA node as a device) or native resources required as a dependency (e.g., a GPU requiring host memory or CPU to function).",
 }
 
 func (Device) SwaggerDoc() map[string]string {
@@ -223,10 +224,11 @@ func (DeviceClassList) SwaggerDoc() map[string]string {
 }
 
 var map_DeviceClassSpec = map[string]string{
-	"":                     "DeviceClassSpec is used in a [DeviceClass] to define what can be allocated and how to configure it.",
-	"selectors":            "Each selector must be satisfied by a device which is claimed via this class.",
-	"config":               "Config defines configuration parameters that apply to each device that is claimed via this class. Some classses may potentially be satisfied by multiple drivers, so each instance of a vendor configuration applies to exactly one driver.\n\nThey are passed to the driver, but are not considered while allocating the claim.",
-	"extendedResourceName": "ExtendedResourceName is the extended resource name for the devices of this class. The devices of this class can be used to satisfy a pod's extended resource requests. It has the same format as the name of a pod's extended resource. It should be unique among all the device classes in a cluster. If two device classes have the same name, then the class created later is picked to satisfy a pod's extended resource requests. If two classes are created at the same time, then the name of the class lexicographically sorted first is picked.\n\nThis is an alpha field.",
+	"":                       "DeviceClassSpec is used in a [DeviceClass] to define what can be allocated and how to configure it.",
+	"selectors":              "Each selector must be satisfied by a device which is claimed via this class.",
+	"config":                 "Config defines configuration parameters that apply to each device that is claimed via this class. Some classses may potentially be satisfied by multiple drivers, so each instance of a vendor configuration applies to exactly one driver.\n\nThey are passed to the driver, but are not considered while allocating the claim.",
+	"extendedResourceName":   "ExtendedResourceName is the extended resource name for the devices of this class. The devices of this class can be used to satisfy a pod's extended resource requests. It has the same format as the name of a pod's extended resource. It should be unique among all the device classes in a cluster. If two device classes have the same name, then the class created later is picked to satisfy a pod's extended resource requests. If two classes are created at the same time, then the name of the class lexicographically sorted first is picked.\n\nThis is an alpha field.",
+	"managesNativeResources": "ManagesNativeResources indicates if devices of this class manages native resources like cpu, memory and/or hugepages.",
 }
 
 func (DeviceClassSpec) SwaggerDoc() map[string]string {
@@ -354,6 +356,26 @@ var map_ExactDeviceRequest = map[string]string{
 
 func (ExactDeviceRequest) SwaggerDoc() map[string]string {
 	return map_ExactDeviceRequest
+}
+
+var map_NativeResourceMapping = map[string]string{
+	"":             "NativeResourceMapping associates a native resource name with its mapping.",
+	"resourceName": "ResourceName is the name of the native resource (e.g., \"cpu\", \"memory\", \"hugepages-1Gi\").",
+	"quantityFrom": "QuantityFrom defines how the quantity of the native resource is determined.",
+}
+
+func (NativeResourceMapping) SwaggerDoc() map[string]string {
+	return map_NativeResourceMapping
+}
+
+var map_NativeResourceQuantity = map[string]string{
+	"":                    "NativeResourceQuantity defines the method to identify how we obtain native resource quantity from the Claim. Atleast one of PerInstanceQuantity or Capacity must be specified.",
+	"perInstanceQuantity": "PerInstanceQuantity specifies a fixed amount of the native resource for each allocated instance of this device. This is used when the quantity is constant per device, such as a CPU core providing 1 CPU or a GPU requiring 2Gi of host memory.",
+	"capacity":            "Capacity indicates that the native resource quantity is tied to a capacity defined in the device's capacity map. The native resource quantity is derived from the ResourceClaim based on the key defined here.",
+}
+
+func (NativeResourceQuantity) SwaggerDoc() map[string]string {
+	return map_NativeResourceQuantity
 }
 
 var map_NetworkDeviceData = map[string]string{

@@ -566,6 +566,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		corev1.NamespaceList{}.OpenAPIModelName():                                                                       schema_k8sio_api_core_v1_NamespaceList(ref),
 		corev1.NamespaceSpec{}.OpenAPIModelName():                                                                       schema_k8sio_api_core_v1_NamespaceSpec(ref),
 		corev1.NamespaceStatus{}.OpenAPIModelName():                                                                     schema_k8sio_api_core_v1_NamespaceStatus(ref),
+		corev1.NativeResourceAllocation{}.OpenAPIModelName():                                                            schema_k8sio_api_core_v1_NativeResourceAllocation(ref),
 		corev1.Node{}.OpenAPIModelName():                                                                                schema_k8sio_api_core_v1_Node(ref),
 		corev1.NodeAddress{}.OpenAPIModelName():                                                                         schema_k8sio_api_core_v1_NodeAddress(ref),
 		corev1.NodeAffinity{}.OpenAPIModelName():                                                                        schema_k8sio_api_core_v1_NodeAffinity(ref),
@@ -614,6 +615,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		corev1.PodIP{}.OpenAPIModelName():                                                                               schema_k8sio_api_core_v1_PodIP(ref),
 		corev1.PodList{}.OpenAPIModelName():                                                                             schema_k8sio_api_core_v1_PodList(ref),
 		corev1.PodLogOptions{}.OpenAPIModelName():                                                                       schema_k8sio_api_core_v1_PodLogOptions(ref),
+		corev1.PodNativeResourceClaimStatus{}.OpenAPIModelName():                                                        schema_k8sio_api_core_v1_PodNativeResourceClaimStatus(ref),
 		corev1.PodOS{}.OpenAPIModelName():                                                                               schema_k8sio_api_core_v1_PodOS(ref),
 		corev1.PodPortForwardOptions{}.OpenAPIModelName():                                                               schema_k8sio_api_core_v1_PodPortForwardOptions(ref),
 		corev1.PodProxyOptions{}.OpenAPIModelName():                                                                     schema_k8sio_api_core_v1_PodProxyOptions(ref),
@@ -1015,6 +1017,8 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		resourcev1.DeviceTaint{}.OpenAPIModelName():                                                                     schema_k8sio_api_resource_v1_DeviceTaint(ref),
 		resourcev1.DeviceToleration{}.OpenAPIModelName():                                                                schema_k8sio_api_resource_v1_DeviceToleration(ref),
 		resourcev1.ExactDeviceRequest{}.OpenAPIModelName():                                                              schema_k8sio_api_resource_v1_ExactDeviceRequest(ref),
+		resourcev1.NativeResourceMapping{}.OpenAPIModelName():                                                           schema_k8sio_api_resource_v1_NativeResourceMapping(ref),
+		resourcev1.NativeResourceQuantity{}.OpenAPIModelName():                                                          schema_k8sio_api_resource_v1_NativeResourceQuantity(ref),
 		resourcev1.NetworkDeviceData{}.OpenAPIModelName():                                                               schema_k8sio_api_resource_v1_NetworkDeviceData(ref),
 		resourcev1.OpaqueDeviceConfiguration{}.OpenAPIModelName():                                                       schema_k8sio_api_resource_v1_OpaqueDeviceConfiguration(ref),
 		resourcev1.ResourceClaim{}.OpenAPIModelName():                                                                   schema_k8sio_api_resource_v1_ResourceClaim(ref),
@@ -1066,6 +1070,8 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		resourcev1beta1.DeviceSubRequest{}.OpenAPIModelName():                                                           schema_k8sio_api_resource_v1beta1_DeviceSubRequest(ref),
 		resourcev1beta1.DeviceTaint{}.OpenAPIModelName():                                                                schema_k8sio_api_resource_v1beta1_DeviceTaint(ref),
 		resourcev1beta1.DeviceToleration{}.OpenAPIModelName():                                                           schema_k8sio_api_resource_v1beta1_DeviceToleration(ref),
+		resourcev1beta1.NativeResourceMapping{}.OpenAPIModelName():                                                      schema_k8sio_api_resource_v1beta1_NativeResourceMapping(ref),
+		resourcev1beta1.NativeResourceQuantity{}.OpenAPIModelName():                                                     schema_k8sio_api_resource_v1beta1_NativeResourceQuantity(ref),
 		resourcev1beta1.NetworkDeviceData{}.OpenAPIModelName():                                                          schema_k8sio_api_resource_v1beta1_NetworkDeviceData(ref),
 		resourcev1beta1.OpaqueDeviceConfiguration{}.OpenAPIModelName():                                                  schema_k8sio_api_resource_v1beta1_OpaqueDeviceConfiguration(ref),
 		resourcev1beta1.ResourceClaim{}.OpenAPIModelName():                                                              schema_k8sio_api_resource_v1beta1_ResourceClaim(ref),
@@ -1109,6 +1115,8 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		resourcev1beta2.DeviceTaint{}.OpenAPIModelName():                                                                schema_k8sio_api_resource_v1beta2_DeviceTaint(ref),
 		resourcev1beta2.DeviceToleration{}.OpenAPIModelName():                                                           schema_k8sio_api_resource_v1beta2_DeviceToleration(ref),
 		resourcev1beta2.ExactDeviceRequest{}.OpenAPIModelName():                                                         schema_k8sio_api_resource_v1beta2_ExactDeviceRequest(ref),
+		resourcev1beta2.NativeResourceMapping{}.OpenAPIModelName():                                                      schema_k8sio_api_resource_v1beta2_NativeResourceMapping(ref),
+		resourcev1beta2.NativeResourceQuantity{}.OpenAPIModelName():                                                     schema_k8sio_api_resource_v1beta2_NativeResourceQuantity(ref),
 		resourcev1beta2.NetworkDeviceData{}.OpenAPIModelName():                                                          schema_k8sio_api_resource_v1beta2_NetworkDeviceData(ref),
 		resourcev1beta2.OpaqueDeviceConfiguration{}.OpenAPIModelName():                                                  schema_k8sio_api_resource_v1beta2_OpaqueDeviceConfiguration(ref),
 		resourcev1beta2.ResourceClaim{}.OpenAPIModelName():                                                              schema_k8sio_api_resource_v1beta2_ResourceClaim(ref),
@@ -24967,6 +24975,36 @@ func schema_k8sio_api_core_v1_NamespaceStatus(ref common.ReferenceCallback) comm
 	}
 }
 
+func schema_k8sio_api_core_v1_NativeResourceAllocation(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "NativeResourceAllocation describes the allocation of a native resource.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"resourceName": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ResourceName is the native resource name (e.g., \"cpu\", \"memory\").",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"quantity": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Quantity is the amount of native resource allocated through this claim for this resource.",
+							Ref:         ref(resource.Quantity{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"resourceName", "quantity"},
+			},
+		},
+		Dependencies: []string{
+			resource.Quantity{}.OpenAPIModelName()},
+	}
+}
+
 func schema_k8sio_api_core_v1_Node(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -27929,6 +27967,68 @@ func schema_k8sio_api_core_v1_PodLogOptions(ref common.ReferenceCallback) common
 	}
 }
 
+func schema_k8sio_api_core_v1_PodNativeResourceClaimStatus(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "PodNativeResourceClaimStatus describes the status of native resources allocated via DRA.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"claimInfo": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ClaimInfo holds a reference to the ResourceClaim that resulted in this allocation.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(corev1.ObjectReference{}.OpenAPIModelName()),
+						},
+					},
+					"containers": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "set",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "Containers lists the names of all containers in this pod that reference the claim.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Default: "",
+										Type:    []string{"string"},
+										Format:  "",
+									},
+								},
+							},
+						},
+					},
+					"resources": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "Resources lists the native resources and quantities allocated by this claim.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Default: map[string]interface{}{},
+										Ref:     ref(corev1.NativeResourceAllocation{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"claimInfo", "resources"},
+			},
+		},
+		Dependencies: []string{
+			corev1.NativeResourceAllocation{}.OpenAPIModelName(), corev1.ObjectReference{}.OpenAPIModelName()},
+	}
+}
+
 func schema_k8sio_api_core_v1_PodOS(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -29051,11 +29151,30 @@ func schema_k8sio_api_core_v1_PodStatus(ref common.ReferenceCallback) common.Ope
 							Ref:         ref(corev1.ResourceRequirements{}.OpenAPIModelName()),
 						},
 					},
+					"nativeResourceClaimStatus": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "NativeResourceClaimStatus contains the status of native resources (like cpu, memory) that were allocated for this pod through DRA claims.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Default: map[string]interface{}{},
+										Ref:     ref(corev1.PodNativeResourceClaimStatus{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			corev1.ContainerStatus{}.OpenAPIModelName(), corev1.HostIP{}.OpenAPIModelName(), corev1.PodCondition{}.OpenAPIModelName(), corev1.PodExtendedResourceClaimStatus{}.OpenAPIModelName(), corev1.PodIP{}.OpenAPIModelName(), corev1.PodResourceClaimStatus{}.OpenAPIModelName(), corev1.ResourceRequirements{}.OpenAPIModelName(), resource.Quantity{}.OpenAPIModelName(), metav1.Time{}.OpenAPIModelName()},
+			corev1.ContainerStatus{}.OpenAPIModelName(), corev1.HostIP{}.OpenAPIModelName(), corev1.PodCondition{}.OpenAPIModelName(), corev1.PodExtendedResourceClaimStatus{}.OpenAPIModelName(), corev1.PodIP{}.OpenAPIModelName(), corev1.PodNativeResourceClaimStatus{}.OpenAPIModelName(), corev1.PodResourceClaimStatus{}.OpenAPIModelName(), corev1.ResourceRequirements{}.OpenAPIModelName(), resource.Quantity{}.OpenAPIModelName(), metav1.Time{}.OpenAPIModelName()},
 	}
 }
 
@@ -47167,12 +47286,31 @@ func schema_k8sio_api_resource_v1_Device(ref common.ReferenceCallback) common.Op
 							Format:      "",
 						},
 					},
+					"nativeResourceMappings": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "NativeResourceMappings defines the native resource (CPU, Memory, Hugepages) footprint of this device. This includes resources provided by the device acting as a source (e.g., a CPU DRA driver exposing CPUs on a NUMA node as a device) or native resources required as a dependency (e.g., a GPU requiring host memory or CPU to function).",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Default: map[string]interface{}{},
+										Ref:     ref(resourcev1.NativeResourceMapping{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
 				},
 				Required: []string{"name"},
 			},
 		},
 		Dependencies: []string{
-			corev1.NodeSelector{}.OpenAPIModelName(), resourcev1.DeviceAttribute{}.OpenAPIModelName(), resourcev1.DeviceCapacity{}.OpenAPIModelName(), resourcev1.DeviceCounterConsumption{}.OpenAPIModelName(), resourcev1.DeviceTaint{}.OpenAPIModelName()},
+			corev1.NodeSelector{}.OpenAPIModelName(), resourcev1.DeviceAttribute{}.OpenAPIModelName(), resourcev1.DeviceCapacity{}.OpenAPIModelName(), resourcev1.DeviceCounterConsumption{}.OpenAPIModelName(), resourcev1.DeviceTaint{}.OpenAPIModelName(), resourcev1.NativeResourceMapping{}.OpenAPIModelName()},
 	}
 }
 
@@ -47627,6 +47765,13 @@ func schema_k8sio_api_resource_v1_DeviceClassSpec(ref common.ReferenceCallback) 
 						SchemaProps: spec.SchemaProps{
 							Description: "ExtendedResourceName is the extended resource name for the devices of this class. The devices of this class can be used to satisfy a pod's extended resource requests. It has the same format as the name of a pod's extended resource. It should be unique among all the device classes in a cluster. If two device classes have the same name, then the class created later is picked to satisfy a pod's extended resource requests. If two classes are created at the same time, then the name of the class lexicographically sorted first is picked.\n\nThis is an alpha field.",
 							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"managesNativeResources": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ManagesNativeResources indicates if devices of this class manages native resources like cpu, memory and/or hugepages.",
+							Type:        []string{"boolean"},
 							Format:      "",
 						},
 					},
@@ -48225,6 +48370,65 @@ func schema_k8sio_api_resource_v1_ExactDeviceRequest(ref common.ReferenceCallbac
 		},
 		Dependencies: []string{
 			resourcev1.CapacityRequirements{}.OpenAPIModelName(), resourcev1.DeviceSelector{}.OpenAPIModelName(), resourcev1.DeviceToleration{}.OpenAPIModelName()},
+	}
+}
+
+func schema_k8sio_api_resource_v1_NativeResourceMapping(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "NativeResourceMapping associates a native resource name with its mapping.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"resourceName": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ResourceName is the name of the native resource (e.g., \"cpu\", \"memory\", \"hugepages-1Gi\").",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"quantityFrom": {
+						SchemaProps: spec.SchemaProps{
+							Description: "QuantityFrom defines how the quantity of the native resource is determined.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(resourcev1.NativeResourceQuantity{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"resourceName", "quantityFrom"},
+			},
+		},
+		Dependencies: []string{
+			resourcev1.NativeResourceQuantity{}.OpenAPIModelName()},
+	}
+}
+
+func schema_k8sio_api_resource_v1_NativeResourceQuantity(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "NativeResourceQuantity defines the method to identify how we obtain native resource quantity from the Claim. Atleast one of PerInstanceQuantity or Capacity must be specified.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"perInstanceQuantity": {
+						SchemaProps: spec.SchemaProps{
+							Description: "PerInstanceQuantity specifies a fixed amount of the native resource for each allocated instance of this device. This is used when the quantity is constant per device, such as a CPU core providing 1 CPU or a GPU requiring 2Gi of host memory.",
+							Ref:         ref(resource.Quantity{}.OpenAPIModelName()),
+						},
+					},
+					"capacity": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Capacity indicates that the native resource quantity is tied to a capacity defined in the device's capacity map. The native resource quantity is derived from the ResourceClaim based on the key defined here.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			resource.Quantity{}.OpenAPIModelName()},
 	}
 }
 
@@ -49455,11 +49659,30 @@ func schema_k8sio_api_resource_v1beta1_BasicDevice(ref common.ReferenceCallback)
 							Format:      "",
 						},
 					},
+					"nativeResourceMappings": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "NativeResourceMappings defines the native resource (CPU, Memory, Hugepages) footprint of this device. This includes resources provided by the device acting as a source (e.g., a CPU DRA driver exposing CPUs on a NUMA node as a device) or native resources required as a dependency (e.g., a GPU requiring host memory or CPU to function).",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Default: map[string]interface{}{},
+										Ref:     ref(resourcev1beta1.NativeResourceMapping{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			corev1.NodeSelector{}.OpenAPIModelName(), resourcev1beta1.DeviceAttribute{}.OpenAPIModelName(), resourcev1beta1.DeviceCapacity{}.OpenAPIModelName(), resourcev1beta1.DeviceCounterConsumption{}.OpenAPIModelName(), resourcev1beta1.DeviceTaint{}.OpenAPIModelName()},
+			corev1.NodeSelector{}.OpenAPIModelName(), resourcev1beta1.DeviceAttribute{}.OpenAPIModelName(), resourcev1beta1.DeviceCapacity{}.OpenAPIModelName(), resourcev1beta1.DeviceCounterConsumption{}.OpenAPIModelName(), resourcev1beta1.DeviceTaint{}.OpenAPIModelName(), resourcev1beta1.NativeResourceMapping{}.OpenAPIModelName()},
 	}
 }
 
@@ -50138,6 +50361,13 @@ func schema_k8sio_api_resource_v1beta1_DeviceClassSpec(ref common.ReferenceCallb
 							Format:      "",
 						},
 					},
+					"managesNativeResources": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ManagesNativeResources indicates if devices of this class manages native resources like cpu, memory and/or hugepages.",
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
 				},
 			},
 		},
@@ -50711,6 +50941,65 @@ func schema_k8sio_api_resource_v1beta1_DeviceToleration(ref common.ReferenceCall
 				},
 			},
 		},
+	}
+}
+
+func schema_k8sio_api_resource_v1beta1_NativeResourceMapping(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "NativeResourceMapping associates a native resource name with its mapping.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"resourceName": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ResourceName is the name of the native resource (e.g., \"cpu\", \"memory\", \"hugepages-1Gi\").",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"quantityFrom": {
+						SchemaProps: spec.SchemaProps{
+							Description: "QuantityFrom defines how the quantity of the native resource is determined.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(resourcev1beta1.NativeResourceQuantity{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"resourceName", "quantityFrom"},
+			},
+		},
+		Dependencies: []string{
+			resourcev1beta1.NativeResourceQuantity{}.OpenAPIModelName()},
+	}
+}
+
+func schema_k8sio_api_resource_v1beta1_NativeResourceQuantity(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "NativeResourceQuantity defines the method to identify how we obtain native resource quantity from the Claim. Atleast one of PerInstanceQuantity or Capacity must be specified.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"perInstanceQuantity": {
+						SchemaProps: spec.SchemaProps{
+							Description: "PerInstanceQuantity specifies a fixed amount of the native resource for each allocated instance of this device. This is used when the quantity is constant per device, such as a CPU core providing 1 CPU or a GPU requiring 2Gi of host memory.",
+							Ref:         ref(resource.Quantity{}.OpenAPIModelName()),
+						},
+					},
+					"capacity": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Capacity indicates that the native resource quantity is tied to a capacity defined in the device's capacity map. The native resource quantity is derived from the ResourceClaim based on the key defined here.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			resource.Quantity{}.OpenAPIModelName()},
 	}
 }
 
@@ -51847,12 +52136,31 @@ func schema_k8sio_api_resource_v1beta2_Device(ref common.ReferenceCallback) comm
 							Format:      "",
 						},
 					},
+					"nativeResourceMappings": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-list-type": "atomic",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "NativeResourceMappings defines the native resource (CPU, Memory, Hugepages) footprint of this device. This includes resources provided by the device acting as a source (e.g., a CPU DRA driver exposing CPUs on a NUMA node as a device) or native resources required as a dependency (e.g., a GPU requiring host memory or CPU to function).",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Default: map[string]interface{}{},
+										Ref:     ref(resourcev1beta2.NativeResourceMapping{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
 				},
 				Required: []string{"name"},
 			},
 		},
 		Dependencies: []string{
-			corev1.NodeSelector{}.OpenAPIModelName(), resourcev1beta2.DeviceAttribute{}.OpenAPIModelName(), resourcev1beta2.DeviceCapacity{}.OpenAPIModelName(), resourcev1beta2.DeviceCounterConsumption{}.OpenAPIModelName(), resourcev1beta2.DeviceTaint{}.OpenAPIModelName()},
+			corev1.NodeSelector{}.OpenAPIModelName(), resourcev1beta2.DeviceAttribute{}.OpenAPIModelName(), resourcev1beta2.DeviceCapacity{}.OpenAPIModelName(), resourcev1beta2.DeviceCounterConsumption{}.OpenAPIModelName(), resourcev1beta2.DeviceTaint{}.OpenAPIModelName(), resourcev1beta2.NativeResourceMapping{}.OpenAPIModelName()},
 	}
 }
 
@@ -52307,6 +52615,13 @@ func schema_k8sio_api_resource_v1beta2_DeviceClassSpec(ref common.ReferenceCallb
 						SchemaProps: spec.SchemaProps{
 							Description: "ExtendedResourceName is the extended resource name for the devices of this class. The devices of this class can be used to satisfy a pod's extended resource requests. It has the same format as the name of a pod's extended resource. It should be unique among all the device classes in a cluster. If two device classes have the same name, then the class created later is picked to satisfy a pod's extended resource requests. If two classes are created at the same time, then the name of the class lexicographically sorted first is picked.\n\nThis is an alpha field.",
 							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"managesNativeResources": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ManagesNativeResources indicates if devices of this class manages native resources like cpu, memory and/or hugepages.",
+							Type:        []string{"boolean"},
 							Format:      "",
 						},
 					},
@@ -52905,6 +53220,65 @@ func schema_k8sio_api_resource_v1beta2_ExactDeviceRequest(ref common.ReferenceCa
 		},
 		Dependencies: []string{
 			resourcev1beta2.CapacityRequirements{}.OpenAPIModelName(), resourcev1beta2.DeviceSelector{}.OpenAPIModelName(), resourcev1beta2.DeviceToleration{}.OpenAPIModelName()},
+	}
+}
+
+func schema_k8sio_api_resource_v1beta2_NativeResourceMapping(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "NativeResourceMapping associates a native resource name with its mapping.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"resourceName": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ResourceName is the name of the native resource (e.g., \"cpu\", \"memory\", \"hugepages-1Gi\").",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"quantityFrom": {
+						SchemaProps: spec.SchemaProps{
+							Description: "QuantityFrom defines how the quantity of the native resource is determined.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(resourcev1beta2.NativeResourceQuantity{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"resourceName", "quantityFrom"},
+			},
+		},
+		Dependencies: []string{
+			resourcev1beta2.NativeResourceQuantity{}.OpenAPIModelName()},
+	}
+}
+
+func schema_k8sio_api_resource_v1beta2_NativeResourceQuantity(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "NativeResourceQuantity defines the method to identify how we obtain native resource quantity from the Claim. Atleast one of PerInstanceQuantity or Capacity must be specified.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"perInstanceQuantity": {
+						SchemaProps: spec.SchemaProps{
+							Description: "PerInstanceQuantity specifies a fixed amount of the native resource for each allocated instance of this device. This is used when the quantity is constant per device, such as a CPU core providing 1 CPU or a GPU requiring 2Gi of host memory.",
+							Ref:         ref(resource.Quantity{}.OpenAPIModelName()),
+						},
+					},
+					"capacity": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Capacity indicates that the native resource quantity is tied to a capacity defined in the device's capacity map. The native resource quantity is derived from the ResourceClaim based on the key defined here.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			resource.Quantity{}.OpenAPIModelName()},
 	}
 }
 

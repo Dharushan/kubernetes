@@ -43,6 +43,8 @@ type DeviceClassSpecApplyConfiguration struct {
 	//
 	// This is an alpha field.
 	ExtendedResourceName *string `json:"extendedResourceName,omitempty"`
+	// ManagesNativeResources indicates if devices of this class manages native resources like cpu, memory and/or hugepages.
+	ManagesNativeResources *bool `json:"managesNativeResources,omitempty"`
 }
 
 // DeviceClassSpecApplyConfiguration constructs a declarative configuration of the DeviceClassSpec type for use with
@@ -82,5 +84,13 @@ func (b *DeviceClassSpecApplyConfiguration) WithConfig(values ...*DeviceClassCon
 // If called multiple times, the ExtendedResourceName field is set to the value of the last call.
 func (b *DeviceClassSpecApplyConfiguration) WithExtendedResourceName(value string) *DeviceClassSpecApplyConfiguration {
 	b.ExtendedResourceName = &value
+	return b
+}
+
+// WithManagesNativeResources sets the ManagesNativeResources field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the ManagesNativeResources field is set to the value of the last call.
+func (b *DeviceClassSpecApplyConfiguration) WithManagesNativeResources(value bool) *DeviceClassSpecApplyConfiguration {
+	b.ManagesNativeResources = &value
 	return b
 }

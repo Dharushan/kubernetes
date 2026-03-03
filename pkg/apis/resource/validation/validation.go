@@ -865,6 +865,47 @@ func validateDevice(device resource.Device, oldDevice *resource.Device, fldPath 
 	}
 
 	allErrs = append(allErrs, validateDeviceBindingParameters(device.BindingConditions, device.BindingFailureConditions, fldPath)...)
+	if utilfeature.DefaultFeatureGate.Enabled(features.DRANativeResources) {
+		allErrs = append(allErrs, validateNativeResourceMappings(device.NativeResourceMappings, device.Capacity, fldPath.Child("nativeResourceMappings"))...)
+	}
+	return allErrs
+}
+
+func validateNativeResourceMappings(mappings []resource.NativeResourceMapping, capacities map[resource.QualifiedName]resource.DeviceCapacity, fldPath *field.Path) field.ErrorList {
+	var allErrs field.ErrorList
+	for i, mapping := range mappings {
+		idxPath := fldPath.Index(i)
+		if mapping.ResourceName == "" {
+			allErrs = append(allErrs, field.Required(idxPath.Child("resourceName"), "resourceName is required"))
+		} else if !v1helper.IsNativeResource(mapping.ResourceName) {
+			allErrs = append(allErrs, field.Invalid(idxPath.Child("resourceName"), mapping.ResourceName, "must be a native resource name"))
+		}
+
+		numSet := 0
+		if mapping.QuantityFrom.PerInstanceQuantity != nil {
+			numSet++
+		}
+		if mapping.QuantityFrom.Capacity != "" {
+			numSet++
+		}
+		if numSet == 0 {
+			allErrs = append(allErrs, field.Invalid(idxPath.Child("quantityFrom"), "", "atleast one of perInstanceQuantity or capacity must be set"))
+		} else {
+			if mapping.QuantityFrom.PerInstanceQuantity != nil {
+				if mapping.QuantityFrom.PerInstanceQuantity.Value() <= 0 {
+					allErrs = append(allErrs, field.Invalid(idxPath.Child("quantityFrom", "perInstanceQuantity"), mapping.QuantityFrom.PerInstanceQuantity.String(), "must be positive"))
+				}
+			}
+			if mapping.QuantityFrom.Capacity != "" {
+				allErrs = append(allErrs, validateQualifiedName(mapping.QuantityFrom.Capacity, idxPath.Child("quantityFrom", "capacity"))...)
+				if capacities == nil {
+					allErrs = append(allErrs, field.NotFound(idxPath.Child("quantityFrom", "capacity"), mapping.QuantityFrom.Capacity))
+				} else if _, exists := capacities[mapping.QuantityFrom.Capacity]; !exists {
+					allErrs = append(allErrs, field.NotFound(idxPath.Child("quantityFrom", "capacity"), mapping.QuantityFrom.Capacity))
+				}
+			}
+		}
+	}
 	return allErrs
 }
 

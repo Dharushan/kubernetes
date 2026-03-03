@@ -154,7 +154,16 @@
         "bindingFailureConditions": [
           "bindingFailureConditionsValue"
         ],
-        "allowMultipleAllocations": true
+        "allowMultipleAllocations": true,
+        "nativeResourceMappings": [
+          {
+            "resourceName": "resourceNameValue",
+            "quantityFrom": {
+              "perInstanceQuantity": "0",
+              "capacity": "capacityValue"
+            }
+          }
+        ]
       }
     ],
     "perDeviceNodeSelection": true,
