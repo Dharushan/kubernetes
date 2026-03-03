@@ -70930,6 +70930,34 @@ func schema_k8sio_kubelet_config_v1beta1_KubeletConfiguration(ref common.Referen
 							Format:      "int32",
 						},
 					},
+					"systemMemoryContentionThreshold": {
+						SchemaProps: spec.SchemaProps{
+							Description: "systemMemoryContentionThreshold is the threshold (in float between 0.0 and 1.0) for System memory contention pressure. Default: 0",
+							Type:        []string{"number"},
+							Format:      "double",
+						},
+					},
+					"systemDiskContentionThreshold": {
+						SchemaProps: spec.SchemaProps{
+							Description: "systemDiskContentionThreshold is the threshold (in float between 0.0 and 1.0) for System disk contention pressure. Default: 0",
+							Type:        []string{"number"},
+							Format:      "double",
+						},
+					},
+					"kubepodsMemoryContentionThreshold": {
+						SchemaProps: spec.SchemaProps{
+							Description: "kubepodsMemoryContentionThreshold is the threshold (in float between 0.0 and 1.0) for Kubepods memory contention pressure. Default: 0",
+							Type:        []string{"number"},
+							Format:      "double",
+						},
+					},
+					"kubepodsDiskContentionThreshold": {
+						SchemaProps: spec.SchemaProps{
+							Description: "kubepodsDiskContentionThreshold is the threshold (in float between 0.0 and 1.0) for Kubepods disk contention pressure. Default: 0",
+							Type:        []string{"number"},
+							Format:      "double",
+						},
+					},
 					"maxOpenFiles": {
 						SchemaProps: spec.SchemaProps{
 							Description: "maxOpenFiles is Number of files that can be opened by Kubelet process. The value must be a non-negative number. Default: 1000000",
