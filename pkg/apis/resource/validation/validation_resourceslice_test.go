@@ -118,9 +118,10 @@ func TestValidateResourceSlice(t *testing.T) {
 	badValue := "spaces not allowed"
 
 	scenarios := map[string]struct {
-		slice                         *resourceapi.ResourceSlice
-		wantFailures                  field.ErrorList
-		consumableCapacityFeatureGate bool
+		slice                               *resourceapi.ResourceSlice
+		wantFailures                        field.ErrorList
+		consumableCapacityFeatureGate       bool
+		enableDRANativeResourcesFeatureGate bool
 	}{
 		"good": {
 			slice: testResourceSlice(goodName, goodName, driverName, resourceapi.ResourceSliceMaxDevices),
@@ -993,11 +994,85 @@ func TestValidateResourceSlice(t *testing.T) {
 			wantFailures: field.ErrorList{field.Invalid(field.NewPath("spec", "devices").Index(0).Child("bindingFailureConditions").Index(0), "condition1", "bindingFailureConditions must not overlap with bindingConditions")},
 			slice:        testResourceSliceWithBindingConditions(goodName, goodName, driverName, 1, []string{"condition1", "condition2"}, []string{"condition1", "condition3"}),
 		},
+		"correct-native-resource-mappings": {
+			slice: func() *resourceapi.ResourceSlice {
+				slice := testResourceSlice(goodName, goodName, driverName, 1)
+				slice.Spec.Devices[0].NativeResourceMappings = []resourceapi.NativeResourceMapping{
+					{ResourceName: "cpu", QuantityFrom: resourceapi.NativeResourceQuantity{Capacity: "memory"}},
+				}
+				return slice
+			}(),
+			enableDRANativeResourcesFeatureGate: true,
+		},
+		"bad-native-resource-mappings-empty-resource-name": {
+			wantFailures: field.ErrorList{
+				field.Required(field.NewPath("spec", "devices").Index(0).Child("nativeResourceMappings").Index(0).Child("resourceName"), "resourceName is required"),
+			},
+			slice: func() *resourceapi.ResourceSlice {
+				slice := testResourceSlice(goodName, goodName, driverName, 1)
+				slice.Spec.Devices[0].NativeResourceMappings = []resourceapi.NativeResourceMapping{
+					{QuantityFrom: resourceapi.NativeResourceQuantity{Capacity: "memory"}},
+				}
+				return slice
+			}(),
+			enableDRANativeResourcesFeatureGate: true,
+		},
+		"native-resource-mappings-both-quantityfrom": {
+			slice: func() *resourceapi.ResourceSlice {
+				slice := testResourceSlice(goodName, goodName, driverName, 1)
+				q := resource.MustParse("1")
+				slice.Spec.Devices[0].NativeResourceMappings = []resourceapi.NativeResourceMapping{
+					{ResourceName: "cpu", QuantityFrom: resourceapi.NativeResourceQuantity{Capacity: "memory", PerInstanceQuantity: &q}},
+				}
+				return slice
+			}(),
+			enableDRANativeResourcesFeatureGate: true,
+		},
+		"bad-native-resource-mappings-no-quantityfrom": {
+			wantFailures: field.ErrorList{
+				field.Invalid(field.NewPath("spec", "devices").Index(0).Child("nativeResourceMappings").Index(0).Child("quantityFrom"), "", "atleast one of perInstanceQuantity or capacity must be set"),
+			},
+			slice: func() *resourceapi.ResourceSlice {
+				slice := testResourceSlice(goodName, goodName, driverName, 1)
+				slice.Spec.Devices[0].NativeResourceMappings = []resourceapi.NativeResourceMapping{
+					{ResourceName: "cpu"},
+				}
+				return slice
+			}(),
+			enableDRANativeResourcesFeatureGate: true,
+		},
+		"bad-native-resource-mappings-capacity-key-not-found": {
+			wantFailures: field.ErrorList{
+				field.NotFound(field.NewPath("spec", "devices").Index(0).Child("nativeResourceMappings").Index(0).Child("quantityFrom").Child("capacity"), resourceapi.QualifiedName("nonexistent")),
+			},
+			slice: func() *resourceapi.ResourceSlice {
+				slice := testResourceSlice(goodName, goodName, driverName, 1)
+				slice.Spec.Devices[0].NativeResourceMappings = []resourceapi.NativeResourceMapping{
+					{ResourceName: "cpu", QuantityFrom: resourceapi.NativeResourceQuantity{Capacity: "nonexistent"}},
+				}
+				return slice
+			}(),
+			enableDRANativeResourcesFeatureGate: true,
+		},
+		"bad-native-resource-mappings-invalid-per-instance-quantity": {
+			wantFailures: field.ErrorList{
+				field.Invalid(field.NewPath("spec", "devices").Index(0).Child("nativeResourceMappings").Index(0).Child("quantityFrom").Child("perInstanceQuantity"), "-1", "must be positive"),
+			},
+			slice: func() *resourceapi.ResourceSlice {
+				slice := testResourceSlice(goodName, goodName, driverName, 1)
+				slice.Spec.Devices[0].NativeResourceMappings = []resourceapi.NativeResourceMapping{
+					{ResourceName: "cpu", QuantityFrom: resourceapi.NativeResourceQuantity{PerInstanceQuantity: ptr.To(resource.MustParse("-1"))}},
+				}
+				return slice
+			}(),
+			enableDRANativeResourcesFeatureGate: true,
+		},
 	}
 
 	for name, scenario := range scenarios {
 		t.Run(name, func(t *testing.T) {
 			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.DRAConsumableCapacity, scenario.consumableCapacityFeatureGate)
+			featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.DRANativeResources, true)
 			errs := ValidateResourceSlice(scenario.slice)
 			assertFailures(t, scenario.wantFailures, errs)
 		})

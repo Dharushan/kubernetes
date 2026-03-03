@@ -220,6 +220,16 @@ func Convert_v1beta1_Device_To_resource_Device(in *resourcev1beta1.Device, out *
 		out.BindingConditions = basic.BindingConditions
 		out.BindingFailureConditions = basic.BindingFailureConditions
 		out.AllowMultipleAllocations = in.Basic.AllowMultipleAllocations
+
+		var nativeMappings []resource.NativeResourceMapping
+		for _, e := range basic.NativeResourceMappings {
+			var nativeMapping resource.NativeResourceMapping
+			if err := Convert_v1beta1_NativeResourceMapping_To_resource_NativeResourceMapping(&e, &nativeMapping, s); err != nil {
+				return err
+			}
+			nativeMappings = append(nativeMappings, nativeMapping)
+		}
+		out.NativeResourceMappings = nativeMappings
 	}
 	return nil
 }
@@ -269,6 +279,17 @@ func Convert_resource_Device_To_v1beta1_Device(in *resource.Device, out *resourc
 	out.Basic.BindingConditions = in.BindingConditions
 	out.Basic.BindingFailureConditions = in.BindingFailureConditions
 	out.Basic.AllowMultipleAllocations = in.AllowMultipleAllocations
+
+	var nativeMappings []resourcev1beta1.NativeResourceMapping
+	for _, e := range in.NativeResourceMappings {
+		var nativeMapping resourcev1beta1.NativeResourceMapping
+		if err := Convert_resource_NativeResourceMapping_To_v1beta1_NativeResourceMapping(&e, &nativeMapping, s); err != nil {
+			return err
+		}
+		nativeMappings = append(nativeMappings, nativeMapping)
+	}
+	out.Basic.NativeResourceMappings = nativeMappings
+
 	return nil
 }
 
