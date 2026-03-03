@@ -47,6 +47,8 @@ import (
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/apiserver/pkg/warning"
 	"k8s.io/client-go/tools/cache"
+	resourcehelper "k8s.io/component-helpers/resource"
+	"k8s.io/klog/v2"
 	"k8s.io/kubernetes/pkg/api/legacyscheme"
 	podutil "k8s.io/kubernetes/pkg/api/pod"
 	api "k8s.io/kubernetes/pkg/apis/core"
@@ -83,6 +85,89 @@ func (podStrategy) GetResetFields() map[fieldpath.APIVersion]*fieldpath.Set {
 	return fields
 }
 
+// defaultPodResourceLimits sets pod-level limits from aggregated container limits
+// when pod-level requests are set but limits are not, and ALL containers have limits defined
+// for each resource independently. For example, if all containers have CPU limits but one
+// is missing a memory limit, only CPU will be defaulted.
+//
+// Only CPU and memory are handled here; hugepages are handled separately in defaults.go.
+// Ephemeral containers are excluded because they cannot set resource limits and are also
+// excluded from AggregateContainerLimits.
+//
+// This is gated by PodLevelResources and PodLevelResourcesFixUpdateDefaulting.
+func defaultPodResourceLimits(pod *api.Pod) {
+	if !utilfeature.DefaultFeatureGate.Enabled(features.PodLevelResources) ||
+		!utilfeature.DefaultFeatureGate.Enabled(features.PodLevelResourcesFixUpdateDefaulting) {
+		return
+	}
+	if pod.Spec.Resources == nil ||
+		len(pod.Spec.Resources.Requests) == 0 {
+		return
+	}
+
+	// Determine which resources we need to default (only CPU and memory from pod-level requests).
+	// Only add resources that don't already have a pod-level limit set.
+	resourcesToDefault := make(map[api.ResourceName]bool)
+	for resName := range pod.Spec.Resources.Requests {
+		if resName == api.ResourceCPU || resName == api.ResourceMemory {
+			// Skip if this resource already has a pod-level limit
+			if pod.Spec.Resources.Limits != nil {
+				if _, hasLimit := pod.Spec.Resources.Limits[resName]; hasLimit {
+					continue
+				}
+			}
+			resourcesToDefault[resName] = true
+		}
+	}
+	if len(resourcesToDefault) == 0 {
+		return
+	}
+
+	// Only default a resource if ALL containers (regular + init) have limits defined for it.
+	// Check per-resource independently: if a container is missing a limit for one resource,
+	// only that resource is removed from the set — other resources can still be defaulted.
+	allContainers := make([]api.ResourceList, 0, len(pod.Spec.Containers)+len(pod.Spec.InitContainers))
+	for i := range pod.Spec.Containers {
+		allContainers = append(allContainers, pod.Spec.Containers[i].Resources.Limits)
+	}
+	for i := range pod.Spec.InitContainers {
+		allContainers = append(allContainers, pod.Spec.InitContainers[i].Resources.Limits)
+	}
+	for _, ctrLimits := range allContainers {
+		for resName := range resourcesToDefault {
+			if ctrLimits == nil {
+				delete(resourcesToDefault, resName)
+				continue
+			}
+			if _, hasLimit := ctrLimits[resName]; !hasLimit {
+				delete(resourcesToDefault, resName)
+			}
+		}
+	}
+	if len(resourcesToDefault) == 0 {
+		return
+	}
+
+	// Convert internal pod -> v1 pod for aggregation helper
+	obj, err := legacyscheme.Scheme.ConvertToVersion(pod, apiv1.SchemeGroupVersion)
+	if err != nil {
+		klog.V(2).Infof("defaultPodResourceLimits: failed to convert pod %s/%s to v1: %v", pod.Namespace, pod.Name, err)
+		return
+	}
+	v1Pod := obj.(*apiv1.Pod)
+	aggrLimits := resourcehelper.AggregateContainerLimits(v1Pod, resourcehelper.PodResourcesOptions{})
+
+	// Default pod-level limits to aggregated container limits, preserving existing limits
+	if pod.Spec.Resources.Limits == nil {
+		pod.Spec.Resources.Limits = api.ResourceList{}
+	}
+	for resName := range resourcesToDefault {
+		if q, ok := aggrLimits[apiv1.ResourceName(resName)]; ok {
+			pod.Spec.Resources.Limits[resName] = q
+		}
+	}
+}
+
 // PrepareForCreate clears fields that are not allowed to be set by end users on creation.
 func (podStrategy) PrepareForCreate(ctx context.Context, obj runtime.Object) {
 	pod := obj.(*api.Pod)
@@ -93,7 +178,7 @@ func (podStrategy) PrepareForCreate(ctx context.Context, obj runtime.Object) {
 	}
 
 	podutil.DropDisabledPodFields(pod, nil)
-
+	defaultPodResourceLimits(pod)
 	applySchedulingGatedCondition(pod)
 	mutatePodAffinity(pod)
 	mutateTopologySpreadConstraints(pod)
@@ -418,6 +503,7 @@ func (podResizeStrategy) PrepareForUpdate(ctx context.Context, obj, old runtime.
 
 	*newPod = *dropNonResizeUpdates(newPod, oldPod)
 	podutil.DropDisabledPodFields(newPod, oldPod)
+	defaultPodResourceLimits(newPod)
 	updatePodGeneration(newPod, oldPod)
 }
 
