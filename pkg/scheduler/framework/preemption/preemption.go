@@ -35,6 +35,7 @@ import (
 	extenderv1 "k8s.io/kube-scheduler/extender/v1"
 	fwk "k8s.io/kube-scheduler/framework"
 	"k8s.io/kubernetes/pkg/scheduler/framework"
+	"k8s.io/kubernetes/pkg/scheduler/framework/plugins/feature"
 	"k8s.io/kubernetes/pkg/scheduler/util"
 )
 
@@ -49,11 +50,10 @@ type Interface interface {
 	// PodEligibleToPreemptOthers returns one bool and one string. The bool indicates whether this pod should be considered for
 	// preempting other pods or not. The string includes the reason if this pod isn't eligible.
 	PodEligibleToPreemptOthers(ctx context.Context, pod *v1.Pod, nominatedNodeStatus *fwk.Status) (bool, string)
-	// SelectVictimsOnNode finds minimum set of pods on the given node that should be preempted in order to make enough room
-	// for "pod" to be scheduled.
-	// Note that both `state` and `nodeInfo` are deep copied.
-	SelectVictimsOnNode(ctx context.Context, state fwk.CycleState,
-		pod *v1.Pod, nodeInfo fwk.NodeInfo, pdbs []*policy.PodDisruptionBudget) ([]*v1.Pod, int, *fwk.Status)
+	// SelectVictimsOnDomain finds minimum set of pods on the given domain that should be preempted in order to make enough room
+	// for "pods" from preemptor to be scheduled.
+	// Note that both `preemptor` (with its state) and `nodeInfo` are deep copied.
+	SelectVictimsOnDomain(ctx context.Context, preemptor Preemptor, domain Domain, pdbs []*policy.PodDisruptionBudget) ([]*v1.Pod, int, *fwk.Status)
 	// OrderedScoreFuncs returns a list of ordered score functions to select preferable node where victims will be preempted.
 	// The ordered score functions will be processed one by one iff we find more than one node with the highest score.
 	// Default score functions will be processed if nil returned here for backwards-compatibility.
@@ -66,22 +66,55 @@ type Evaluator struct {
 	PodLister  corelisters.PodLister
 	PdbLister  policylisters.PodDisruptionBudgetLister
 
-	enableAsyncPreemption bool
+	enableAsyncPreemption         bool
+	enableWorkloadAwarePreemption bool
 
 	*Executor
 	Interface
 }
 
-func NewEvaluator(pluginName string, fh fwk.Handle, i Interface, enableAsyncPreemption bool) *Evaluator {
+func NewEvaluator(pluginName string, fh fwk.Handle, i Interface, fts feature.Features) *Evaluator {
 	return &Evaluator{
-		PluginName:            pluginName,
-		Handler:               fh,
-		PodLister:             fh.SharedInformerFactory().Core().V1().Pods().Lister(),
-		PdbLister:             fh.SharedInformerFactory().Policy().V1().PodDisruptionBudgets().Lister(),
-		enableAsyncPreemption: enableAsyncPreemption,
-		Executor:              newExecutor(fh),
-		Interface:             i,
+		PluginName:                    pluginName,
+		Handler:                       fh,
+		PodLister:                     fh.SharedInformerFactory().Core().V1().Pods().Lister(),
+		PdbLister:                     fh.SharedInformerFactory().Policy().V1().PodDisruptionBudgets().Lister(),
+		enableAsyncPreemption:         fts.EnableAsyncPreemption,
+		Executor:                      newExecutor(fh),
+		Interface:                     i,
+		enableWorkloadAwarePreemption: fts.EnableWorkloadAwarePreemption,
 	}
+}
+
+// buildPodGroupIndex constructs a cluster-wide index mapping Workload identities (PodGroupKey)
+// to the list of all their member Pods currently assigned to nodes.
+//
+// This reverse lookup is essential for WorkloadAwarePreemption. It allows the evaluator to
+// efficiently identify the full "blast radius" of a preemption: by looking up a key in this
+// index, we can instantly retrieve all "sibling" pods of a potential victim. This ensures
+// that if a Workload is selected as a victim, all its members across different nodes can be
+// identified and treated as a single atomic PreemptionUnit.
+//
+// TODO: Replace this with a more efficient framework-level lookup mechanism.
+// Currently, building this index requires an O(TotalPods) iteration across all nodes,
+// which is expensive. While WorkloadManager tracks similar data, it cannot be used here
+// because its state is updated asynchronously, whereas preemption requires a consistent,
+// synchronous snapshot (similar to the state of nodes). Other KEPs in this release are
+// expected to introduce a synchronous framework-level workload index/map that should
+// replace this function.
+func buildPodGroupIndex(allNodes []fwk.NodeInfo) map[util.PodGroupKey][]fwk.PodInfo {
+	index := make(map[util.PodGroupKey][]fwk.PodInfo)
+
+	// Iterate all pods. This is an O(TotalPods) operation.
+	for _, node := range allNodes {
+		for _, pi := range node.GetPods() {
+			if ref := pi.GetPod().Spec.WorkloadRef; ref != nil {
+				key := util.NewPodGroupKey(pi.GetPod().Namespace, ref)
+				index[key] = append(index[key], pi)
+			}
+		}
+	}
+	return index
 }
 
 // Preempt returns a PostFilterResult carrying suggested nominatedNodeName, along with a Status.
@@ -126,6 +159,7 @@ func (ev *Evaluator) Preempt(ctx context.Context, state fwk.CycleState, pod *v1.
 	if err != nil {
 		return nil, fwk.AsStatus(err)
 	}
+
 	candidates, nodeToStatusMap, err := ev.findCandidates(ctx, state, allNodes, pod, m)
 	if err != nil && len(candidates) == 0 {
 		return nil, fwk.AsStatus(err)
@@ -240,7 +274,6 @@ func (ev *Evaluator) callExtenders(logger klog.Logger, pod *v1.Pod, candidates [
 				return nil, fwk.AsStatus(fmt.Errorf("expected at least one victim pod on node %q", nodeName))
 			}
 		}
-
 		// Replace victimsMap with new result after preemption. So the
 		// rest of extenders can continue use it as parameter.
 		victimsMap = nodeNameToVictims
@@ -408,12 +441,23 @@ func pickOneNodeForPreemption(logger klog.Logger, nodesToVictims map[string]*ext
 func (ev *Evaluator) DryRunPreemption(ctx context.Context, state fwk.CycleState, pod *v1.Pod, potentialNodes []fwk.NodeInfo,
 	pdbs []*policy.PodDisruptionBudget, offset int32, candidatesNum int32) ([]Candidate, *framework.NodeToStatus, error) {
 
+	//Build pod group index if workload aware preemption is enabled
+	var podGroupIndex map[util.PodGroupKey][]fwk.PodInfo
+	if ev.enableWorkloadAwarePreemption {
+		allNodes, err := ev.Handler.SnapshotSharedLister().NodeInfos().List()
+		if err != nil {
+			return nil, nil, err
+		}
+		podGroupIndex = buildPodGroupIndex(allNodes)
+	}
+
 	fh := ev.Handler
 	nonViolatingCandidates := newCandidateList(candidatesNum)
 	violatingCandidates := newCandidateList(candidatesNum)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	nodeStatuses := framework.NewDefaultNodeToStatus()
+	preemptor := NewPodPreemptor(pod, state)
 
 	logger := klog.FromContext(ctx)
 	logger.V(5).Info("Dry run the preemption", "potentialNodesNumber", len(potentialNodes), "pdbsNumber", len(pdbs), "offset", offset, "candidatesNumber", candidatesNum)
@@ -424,8 +468,9 @@ func (ev *Evaluator) DryRunPreemption(ctx context.Context, state fwk.CycleState,
 		nodeInfoCopy := potentialNodes[(int(offset)+i)%len(potentialNodes)].Snapshot()
 		logger.V(5).Info("Check the potential node for preemption", "node", nodeInfoCopy.Node().Name)
 
-		stateCopy := state.Clone()
-		pods, numPDBViolations, status := ev.SelectVictimsOnNode(ctx, stateCopy, pod, nodeInfoCopy, pdbs)
+		domain := ev.newDomain(nodeInfoCopy.Node().Name, []fwk.NodeInfo{nodeInfoCopy}, ev.getAllPossibleVictims([]fwk.NodeInfo{nodeInfoCopy}, podGroupIndex))
+		pods, numPDBViolations, status := ev.SelectVictimsOnDomain(ctx, preemptor.Snapshot(), domain, pdbs)
+
 		if status.IsSuccess() && len(pods) != 0 {
 			victims := extenderv1.Victims{
 				Pods:             pods,
@@ -447,7 +492,7 @@ func (ev *Evaluator) DryRunPreemption(ctx context.Context, state fwk.CycleState,
 			return
 		}
 		if status.IsSuccess() && len(pods) == 0 {
-			status = fwk.AsStatus(fmt.Errorf("expected at least one victim pod on node %q", nodeInfoCopy.Node().Name))
+			status = fwk.AsStatus(fmt.Errorf("expected at least one victim pod on node %q", nodeInfoCopy.Node().Name))		
 		}
 		statusesLock.Lock()
 		if status.Code() == fwk.Error {
@@ -458,4 +503,66 @@ func (ev *Evaluator) DryRunPreemption(ctx context.Context, state fwk.CycleState,
 	}
 	fh.Parallelizer().Until(ctx, len(potentialNodes), checkNode, ev.PluginName)
 	return append(nonViolatingCandidates.get(), violatingCandidates.get()...), nodeStatuses, utilerrors.NewAggregate(errs)
+}
+
+func (ev *Evaluator) newDomain(name string, nodes []fwk.NodeInfo, victims []PreemptionUnit) Domain {
+	return &domain{
+		nodes:              nodes,
+		name:               name,
+		allPossibleVictims: victims,
+	}
+}
+
+func (ev *Evaluator) getAllPossibleVictims(nodes []fwk.NodeInfo, podGroupIndex map[util.PodGroupKey][]fwk.PodInfo) []PreemptionUnit {
+	processedPodGroups := make(map[util.PodGroupKey]bool)
+	var allVictims []PreemptionUnit
+	nodeInfoLister := ev.Handler.SnapshotSharedLister().NodeInfos()
+
+	for _, node := range nodes {
+		for _, pi := range node.GetPods() {
+			pod := pi.GetPod()
+
+			// TODO: Validate against the PodGroup's policy (PodGroup.PodGroupPolicy).
+			// Currently, the API to retrieve the full PodGroup object is not available.
+			if pod.Spec.WorkloadRef != nil {
+				key := util.NewPodGroupKey(pod.Namespace, pod.Spec.WorkloadRef)
+
+				// Deduplication Check
+				if processedPodGroups[key] {
+					continue
+				}
+				gangPods := podGroupIndex[key]
+
+				if len(gangPods) > 0 {
+					// Collect NodeInfo for ALL pods in the gang
+					var gangNodes []fwk.NodeInfo
+					for _, gp := range gangPods {
+						nodeName := gp.GetPod().Spec.NodeName
+						// Use the global lister to find the node, even if it's not in domain
+						if n, err := nodeInfoLister.Get(nodeName); err == nil {
+							gangNodes = append(gangNodes, n.Snapshot())
+						}
+					}
+
+					//TODO: We should use prority of the PodGroup (once it becomes available in the Workload API), rather than priority of the single pod
+					unit := newPreemptionUnit(gangPods, corev1helpers.PodPriority(pod), gangNodes)
+					allVictims = append(allVictims, unit)
+				}
+
+				// Mark as processed so we don't do this again for the next pod in this gang
+				processedPodGroups[key] = true
+
+			} else {
+				// We just pass the current node (slice of 1)
+				unit := newPreemptionUnit(
+					[]fwk.PodInfo{pi},
+					corev1helpers.PodPriority(pod),
+					[]fwk.NodeInfo{node}, // Single node slice
+				)
+				allVictims = append(allVictims, unit)
+			}
+		}
+	}
+
+	return allVictims
 }
