@@ -119,11 +119,17 @@ func (pm *pluginManager) Run(ctx context.Context, sourcesReady config.SourcesRea
 	logger.V(2).Info("The desired_state_of_world populator (plugin watcher) starts")
 
 	logger.Info("Starting Kubelet Plugin Manager")
-	go pm.reconciler.Run(stopCh)
+	reconcilerStopped := make(chan struct{})
+	go func() {
+		pm.reconciler.Run(stopCh)
+		close(reconcilerStopped)
+	}()
 
 	metrics.Register(pm.actualStateOfWorld, pm.desiredStateOfWorld)
 	<-stopCh
 	logger.Info("Shutting down Kubelet Plugin Manager")
+	// Wait for reconciler to finish
+	<-reconcilerStopped
 }
 
 func (pm *pluginManager) AddHandler(pluginType string, handler cache.PluginHandler) {

@@ -168,8 +168,6 @@ func (tk *TestKubelet) Cleanup() {
 		// Signal the plugin manager to shutdown. This prevent reconciliation during cleanup.
 		if tk.pluginManagerStopCh != nil {
 			close(tk.pluginManagerStopCh)
-			// Allow the plugin manager to shutdown.
-			time.Sleep(50 * time.Millisecond)
 		}
 		os.RemoveAll(tk.kubelet.rootDirectory)
 		tk.kubelet = nil
