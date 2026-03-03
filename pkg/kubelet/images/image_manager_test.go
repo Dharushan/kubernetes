@@ -802,7 +802,7 @@ func (m *mockImagePullManagerWithTracking) MustAttemptImagePull(ctx context.Cont
 	return m.mustAttemptReturn, nil
 }
 
-func (m *mockImagePullManagerWithTracking) RecordImagePulled(ctx context.Context, image, imageRef string, credentials *kubeletconfiginternal.ImagePullCredentials) {
+func (m *mockImagePullManagerWithTracking) RecordImagePulled(ctx context.Context, image, imageRef string, credentials *kubeletconfiginternal.ImagePullCredentials, _ bool) {
 	m.recordedCredentials = credentials
 }
 
