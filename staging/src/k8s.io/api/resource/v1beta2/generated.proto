@@ -471,6 +471,16 @@ message Device {
   // +optional
   // +featureGate=DRAConsumableCapacity
   optional bool allowMultipleAllocations = 12;
+
+  // NativeResourceMappings defines the native resource (CPU, Memory, Hugepages)
+  // footprint of this device. This includes resources provided by the device
+  // acting as a source (e.g., a CPU DRA driver exposing CPUs on a NUMA node
+  // as a device) or native resources required as a dependency (e.g., a GPU
+  // requiring host memory or CPU to function).
+  // +optional
+  // +featureGate=DRANativeResources
+  // +listType=atomic
+  repeated NativeResourceMapping nativeResourceMappings = 13;
 }
 
 // DeviceAllocationConfiguration gets embedded in an AllocationResult.
@@ -716,6 +726,11 @@ message DeviceClassSpec {
   // +k8s:alpha(since: "1.36")=+k8s:optional
   // +k8s:alpha(since: "1.36")=+k8s:format=k8s-extended-resource-name
   optional string extendedResourceName = 4;
+
+  // ManagesNativeResources indicates if devices of this class manages native resources like cpu, memory and/or hugepages.
+  // +optional
+  // +featureGate=DRANativeResources
+  optional bool managesNativeResources = 5;
 }
 
 // DeviceConfiguration must have exactly one field set. It gets embedded
@@ -1303,6 +1318,34 @@ message ExactDeviceRequest {
   // +optional
   // +featureGate=DRAConsumableCapacity
   optional CapacityRequirements capacity = 7;
+}
+
+// NativeResourceMapping associates a native resource name with its mapping.
+message NativeResourceMapping {
+  // ResourceName is the name of the native resource (e.g., "cpu", "memory", "hugepages-1Gi").
+  // +required
+  optional string resourceName = 1;
+
+  // QuantityFrom defines how the quantity of the native resource is determined.
+  // +required
+  optional NativeResourceQuantity quantityFrom = 2;
+}
+
+// NativeResourceQuantity defines the method to identify how we obtain native resource quantity from the Claim.
+// Atleast one of PerInstanceQuantity or Capacity must be specified.
+message NativeResourceQuantity {
+  // PerInstanceQuantity specifies a fixed amount of the native resource
+  // for each allocated instance of this device. This is used when the
+  // quantity is constant per device, such as a CPU core providing 1 CPU
+  // or a GPU requiring 2Gi of host memory.
+  // +optional
+  optional .k8s.io.apimachinery.pkg.api.resource.Quantity perInstanceQuantity = 1;
+
+  // Capacity indicates that the native resource quantity is tied to a
+  // capacity defined in the device's capacity map. The native resource quantity is
+  // derived from the ResourceClaim based on the key defined here.
+  // +optional
+  optional string capacity = 2;
 }
 
 // NetworkDeviceData provides network-related details for the allocated device.

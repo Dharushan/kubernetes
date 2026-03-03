@@ -65,6 +65,11 @@ spec:
         counters:
           countersKey:
             value: "0"
+      nativeResourceMappings:
+      - quantityFrom:
+          capacity: capacityValue
+          perInstanceQuantity: "0"
+        resourceName: resourceNameValue
       nodeName: nodeNameValue
       nodeSelector:
         nodeSelectorTerms:
