@@ -717,6 +717,28 @@ type SignPlugin interface {
 	SignPod(ctx context.Context, pod *v1.Pod) ([]SignFragment, *Status)
 }
 
+// GeneratePlacementsResult represents the result of the PlacementGeneratePlugin.
+type GeneratePlacementsResult struct {
+	// Placements is the set of placements that the plugin wants to partition the resources into.
+	// The partitions can overlap, but should be unique.
+	//
+	// To represent no valid partitions, set the array to nil or empty.
+	// To represent a partition covering all nodes, add a placement with nil node selector.
+	Placements []*Placement
+}
+
+// PlacementGeneratePlugin is an interface for plugins that generate candidate Placements.
+type PlacementGeneratePlugin interface {
+	Plugin
+
+	// GeneratePlacements generates a list of potential Placements for the given PodGroup within the parent placement.
+	// Each Placement represents a candidate set of resources (e.g., nodes matching a selector)
+	// and potential DRA allocations where the PodGroup might be scheduled.
+	// The resulting placement selectors are merged with the parent placement by the framework.
+	// This plugin runs in Phase 1 of the pod group scheduling cycle.
+	GeneratePlacements(ctx context.Context, state PodGroupCycleState, podGroup PodGroupInfo, parentPlacement *PlacementInfo) (*GeneratePlacementsResult, *Status)
+}
+
 // Handle provides data and some tools that plugins can use. It is
 // passed to the plugin factories at the time of plugin initialization. Plugins
 // must store and use this handle to call framework functions.

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -41,6 +42,7 @@ import (
 	internalqueue "k8s.io/kubernetes/pkg/scheduler/backend/queue"
 	"k8s.io/kubernetes/pkg/scheduler/framework"
 	"k8s.io/kubernetes/pkg/scheduler/metrics"
+	st "k8s.io/kubernetes/pkg/scheduler/testing"
 	"k8s.io/utils/ptr"
 )
 
@@ -252,6 +254,10 @@ func (pl *TestPlugin) Permit(ctx context.Context, state fwk.CycleState, p *v1.Po
 
 func (pl *TestPlugin) Bind(ctx context.Context, state fwk.CycleState, p *v1.Pod, nodeName string) *fwk.Status {
 	return fwk.NewStatus(fwk.Code(pl.inj.BindStatus), injectReason)
+}
+
+func (pl *TestPlugin) GeneratePlacements(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, parentPlacement *fwk.PlacementInfo) (*fwk.GeneratePlacementsResult, *fwk.Status) {
+	return &fwk.GeneratePlacementsResult{Placements: pl.inj.GeneratePlacementsResult}, fwk.NewStatus(fwk.Code(pl.inj.GeneratePlacementsStatus), injectReason)
 }
 
 func newTestCloseErrorPlugin(_ context.Context, injArgs runtime.Object, f fwk.Handle) (fwk.Plugin, error) {
@@ -594,17 +600,18 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 				},
 			},
 			wantPlugins: &config.Plugins{
-				QueueSort:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PreFilter:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Filter:     config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PostFilter: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PreScore:   config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Score:      config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin, Weight: 5}}},
-				Reserve:    config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Permit:     config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PreBind:    config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Bind:       config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PostBind:   config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				QueueSort:         config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PreFilter:         config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Filter:            config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PostFilter:        config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PreScore:          config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Score:             config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin, Weight: 5}}},
+				Reserve:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Permit:            config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PreBind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Bind:              config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PostBind:          config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementGenerate: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 			},
 		},
 		{
@@ -627,15 +634,16 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 				},
 			},
 			wantPlugins: &config.Plugins{
-				QueueSort:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PreFilter:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Filter:     config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PostFilter: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Reserve:    config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Permit:     config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PreBind:    config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Bind:       config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PostBind:   config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				QueueSort:         config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PreFilter:         config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Filter:            config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PostFilter:        config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Reserve:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Permit:            config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PreBind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Bind:              config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PostBind:          config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementGenerate: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 			},
 		},
 		{
@@ -661,11 +669,12 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 					{Name: testPlugin, Weight: 1},
 					{Name: scorePlugin1, Weight: 1},
 				}},
-				Reserve:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Permit:   config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PreBind:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Bind:     config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PostBind: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Reserve:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Permit:            config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PreBind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Bind:              config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PostBind:          config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementGenerate: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 			},
 		},
 		{
@@ -692,11 +701,12 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 					{Name: testPlugin, Weight: 1},
 					{Name: scorePlugin1, Weight: 1},
 				}},
-				Reserve:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Permit:   config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PreBind:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Bind:     config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PostBind: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Reserve:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Permit:            config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PreBind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Bind:              config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PostBind:          config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementGenerate: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 			},
 		},
 		{
@@ -730,11 +740,12 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 					{Name: testPlugin, Weight: 1},
 					{Name: scoreWithNormalizePlugin1, Weight: 1},
 				}},
-				Reserve:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Permit:   config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PreBind:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Bind:     config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PostBind: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Reserve:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Permit:            config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PreBind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Bind:              config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PostBind:          config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementGenerate: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 			},
 		},
 		{
@@ -768,11 +779,12 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 					{Name: testPlugin, Weight: 1},
 					{Name: scoreWithNormalizePlugin1, Weight: 1},
 				}},
-				Reserve:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Permit:   config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PreBind:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Bind:     config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PostBind: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Reserve:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Permit:            config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PreBind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Bind:              config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PostBind:          config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementGenerate: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 			},
 		},
 		{
@@ -804,11 +816,12 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 					{Name: scorePlugin1, Weight: 5},
 					{Name: testPlugin, Weight: 3},
 				}},
-				Reserve:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Permit:   config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PreBind:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Bind:     config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PostBind: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Reserve:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Permit:            config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PreBind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Bind:              config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PostBind:          config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementGenerate: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 			},
 		},
 		{
@@ -904,11 +917,12 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 					{Name: testPlugin, Weight: 3},
 					{Name: scorePlugin2, Weight: 5},
 				}},
-				Reserve:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Permit:   config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PreBind:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Bind:     config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PostBind: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Reserve:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Permit:            config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PreBind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Bind:              config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PostBind:          config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementGenerate: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
 			},
 		},
 	}
@@ -3399,6 +3413,15 @@ func TestRecordingMetrics(t *testing.T) {
 			wantExtensionPoint: "Permit",
 			wantStatus:         fwk.Success,
 		},
+		{
+			name: "PlacementGenerate - Success",
+			action: func(ctx context.Context, f framework.Framework) {
+				f.RunPlacementGeneratePlugins(ctx, state, nil, []fwk.NodeInfo{framework.NewNodeInfo()})
+			},
+			inject:             injectedResult{GeneratePlacementsResult: []*fwk.Placement{{}}},
+			wantExtensionPoint: "PlacementGenerate",
+			wantStatus:         fwk.Success,
+		},
 
 		{
 			name:               "PreFilter - Error",
@@ -3458,6 +3481,15 @@ func TestRecordingMetrics(t *testing.T) {
 			wantExtensionPoint: "Permit",
 			wantStatus:         fwk.Wait,
 		},
+		{
+			name: "PlacementGenerate - Error",
+			action: func(ctx context.Context, f framework.Framework) {
+				f.RunPlacementGeneratePlugins(ctx, state, nil, []fwk.NodeInfo{framework.NewNodeInfo()})
+			},
+			inject:             injectedResult{GeneratePlacementsStatus: int(fwk.Error)},
+			wantExtensionPoint: "PlacementGenerate",
+			wantStatus:         fwk.Error,
+		},
 	}
 
 	for _, tt := range tests {
@@ -3475,15 +3507,16 @@ func TestRecordingMetrics(t *testing.T) {
 				})
 			pluginSet := config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin, Weight: 1}}}
 			plugins := &config.Plugins{
-				Score:     pluginSet,
-				PreFilter: pluginSet,
-				Filter:    pluginSet,
-				PreScore:  pluginSet,
-				Reserve:   pluginSet,
-				Permit:    pluginSet,
-				PreBind:   pluginSet,
-				Bind:      pluginSet,
-				PostBind:  pluginSet,
+				Score:             pluginSet,
+				PreFilter:         pluginSet,
+				Filter:            pluginSet,
+				PreScore:          pluginSet,
+				Reserve:           pluginSet,
+				Permit:            pluginSet,
+				PreBind:           pluginSet,
+				Bind:              pluginSet,
+				PostBind:          pluginSet,
+				PlacementGenerate: pluginSet,
 			}
 
 			recorder := metrics.NewMetricsAsyncRecorder(100, time.Nanosecond, ctx.Done())
@@ -3883,6 +3916,8 @@ type injectedResult struct {
 	PreBindStatus            int                  `json:"preBindStatus,omitempty"`
 	BindStatus               int                  `json:"bindStatus,omitempty"`
 	PermitStatus             int                  `json:"permitStatus,omitempty"`
+	GeneratePlacementsResult []*fwk.Placement     `json:"generatePlacementsResult,omitempty"`
+	GeneratePlacementsStatus int                  `json:"generatePlacementsStatus,omitempty"`
 }
 
 func setScoreRes(inj injectedResult) (int64, *fwk.Status) {
@@ -3976,4 +4011,372 @@ func BuildNodeInfos(nodes []*v1.Node) []fwk.NodeInfo {
 		res[i].SetNode(nodes[i])
 	}
 	return res
+}
+
+type placementGeneratePluginData struct {
+	wantNodes           []string
+	wantAncestors       []string
+	generatedPlacements []string
+	status              *fwk.Status
+}
+
+type testPlacementGeneratePlugin struct {
+	name         string
+	verifyFn     func(placement *fwk.PlacementInfo)
+	t            *testing.T
+	placementMap map[string]fwk.Placement
+	reverseMap   map[fwk.Placement]string
+	pluginData   map[string]placementGeneratePluginData
+}
+
+func (p *testPlacementGeneratePlugin) Name() string {
+	return p.name
+}
+
+func (p *testPlacementGeneratePlugin) GeneratePlacements(ctx context.Context, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, parentPlacement *fwk.PlacementInfo) (*fwk.GeneratePlacementsResult, *fwk.Status) {
+
+	parentPlacementName, ok := p.reverseMap[parentPlacement.Placement]
+	if !ok {
+		p.t.Fatalf("Parent placement provided to plugin %s not found", p.name)
+	}
+	pluginData, ok := p.pluginData[parentPlacementName]
+	if !ok {
+		p.t.Fatalf("Parent placement %s is not mapped for plugin %s", parentPlacementName, p.name)
+	}
+	parentPlacementNodeNames := make([]string, len(parentPlacement.PlacementNodes))
+	for i, node := range parentPlacement.PlacementNodes {
+		parentPlacementNodeNames[i] = node.Node().Name
+	}
+	parentPlacementAncestors := make([]string, len(parentPlacement.AncestorPlacements))
+	for i, placement := range parentPlacement.AncestorPlacements {
+		parentPlacementAncestors[i] = p.reverseMap[*placement]
+	}
+
+	if diff := cmp.Diff(pluginData.wantNodes, parentPlacementNodeNames); diff != "" {
+		p.t.Errorf("Unexpected parent placement nodes for plugin %s and parent placement %s (-want,+got):\n%s", p.name, parentPlacementName, diff)
+	}
+
+	if diff := cmp.Diff(pluginData.wantAncestors, parentPlacementAncestors); diff != "" {
+		p.t.Errorf("Unexpected parent placement ancestors for plugin %s and parent placement %s (-want,+got):\n%s", p.name, parentPlacementName, diff)
+	}
+
+	childPlacements := make([]*fwk.Placement, len(pluginData.generatedPlacements))
+	for i, placementName := range pluginData.generatedPlacements {
+		childPlacement, ok := p.placementMap[placementName]
+		if !ok {
+			p.t.Fatalf("Child placement %s not found when building placements for %s", placementName, p.name)
+		}
+		childPlacements[i] = &childPlacement
+	}
+	return &fwk.GeneratePlacementsResult{Placements: childPlacements}, pluginData.status
+}
+
+func TestRunPlacementGeneratePlugins(t *testing.T) {
+	type placementData struct {
+		nodes         []string
+		placementPath []string
+	}
+
+	tests := map[string]struct {
+		nodesInCluster  []*v1.Node
+		namedPlacements map[string]fwk.Placement
+		pluginsData     []map[string]placementGeneratePluginData
+		wantPlacements  []placementData
+		wantStatusCode  fwk.Code
+	}{
+		"When no plugins provided, returns initial placements": {
+			nodesInCluster: []*v1.Node{
+				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
+				st.MakeNode().Name("node2").Label("k1", "v1").Obj(),
+				st.MakeNode().Name("node3").Label("k1", "v2").Obj(),
+			},
+			namedPlacements: map[string]fwk.Placement{
+				"initial": {},
+			},
+			pluginsData: []map[string]placementGeneratePluginData{},
+			wantPlacements: []placementData{
+				{
+					nodes:         []string{"node1", "node2", "node3"},
+					placementPath: []string{"initial"},
+				},
+			},
+			wantStatusCode: fwk.Success,
+		},
+		"When no placements provided, plugins are not run": {
+			nodesInCluster: []*v1.Node{},
+			pluginsData: []map[string]placementGeneratePluginData{
+				{},
+			},
+			wantStatusCode: fwk.Unschedulable,
+		},
+		"Chains plugins": {
+			nodesInCluster: []*v1.Node{
+				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
+				st.MakeNode().Name("node2").Label("k1", "v1").Label("k2", "v1").Obj(),
+				st.MakeNode().Name("node3").Label("k1", "v2").Label("k2", "v1").Obj(),
+			},
+			namedPlacements: map[string]fwk.Placement{
+				"initial": {},
+				"k1:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v1"})},
+				"k1:v2":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
+				"k2:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k2": "v1"})},
+			},
+			pluginsData: []map[string]placementGeneratePluginData{
+				{
+					"initial": placementGeneratePluginData{
+						wantNodes:           []string{"node1", "node2", "node3"},
+						wantAncestors:       []string{},
+						generatedPlacements: []string{"k1:v1", "k1:v2"},
+					},
+				},
+				{
+					"k1:v1": placementGeneratePluginData{
+						wantNodes:           []string{"node1", "node2"},
+						wantAncestors:       []string{"initial"},
+						generatedPlacements: []string{"k2:v1"},
+					},
+					"k1:v2": placementGeneratePluginData{
+						wantNodes:           []string{"node3"},
+						wantAncestors:       []string{"initial"},
+						generatedPlacements: []string{"k2:v1"},
+					},
+				},
+			},
+			wantPlacements: []placementData{
+				{
+					nodes:         []string{"node2"},
+					placementPath: []string{"initial", "k1:v1", "k2:v1"},
+				},
+				{
+					nodes:         []string{"node3"},
+					placementPath: []string{"initial", "k1:v2", "k2:v1"},
+				},
+			},
+			wantStatusCode: fwk.Success,
+		},
+		"Matches all nodes for nil selector": {
+			nodesInCluster: []*v1.Node{
+				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
+				st.MakeNode().Name("node2").Label("k1", "v1").Label("k2", "v1").Obj(),
+				st.MakeNode().Name("node3").Label("k1", "v2").Obj(),
+			},
+			namedPlacements: map[string]fwk.Placement{
+				"matchAll": {NodeSelector: nil},
+				"k1:v1":    {NodeSelector: makeNodeSelector(map[string]string{"k1": "v1"})},
+				"k1:v2":    {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
+				"k2:v1":    {NodeSelector: makeNodeSelector(map[string]string{"k2": "v1"})},
+			},
+			pluginsData: []map[string]placementGeneratePluginData{
+				{
+					"matchAll": placementGeneratePluginData{
+						wantNodes:           []string{"node1", "node2", "node3"},
+						wantAncestors:       []string{},
+						generatedPlacements: []string{"k1:v1", "matchAll"},
+					},
+				},
+				{
+					"k1:v1": placementGeneratePluginData{
+						wantNodes:           []string{"node1", "node2"},
+						wantAncestors:       []string{"matchAll"},
+						generatedPlacements: []string{"k2:v1"},
+					},
+					"matchAll": placementGeneratePluginData{
+						wantNodes:           []string{"node1", "node2", "node3"},
+						wantAncestors:       []string{"matchAll"},
+						generatedPlacements: []string{"k2:v1"},
+					},
+				},
+			},
+			wantPlacements: []placementData{
+				{
+					nodes:         []string{"node2"},
+					placementPath: []string{"matchAll", "k1:v1", "k2:v1"},
+				},
+				{
+					nodes:         []string{"node2"},
+					placementPath: []string{"matchAll", "matchAll", "k2:v1"},
+				},
+			},
+			wantStatusCode: fwk.Success,
+		},
+		"Filters out placements that resolve to zero nodes": {
+			nodesInCluster: []*v1.Node{
+				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
+				st.MakeNode().Name("node2").Label("k1", "v1").Label("k2", "v1").Obj(),
+				st.MakeNode().Name("node3").Label("k1", "v3").Obj(),
+			},
+			namedPlacements: map[string]fwk.Placement{
+				"initial": {},
+				"k1:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v1"})},
+				"k1:v2":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
+				"k2:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k2": "v1"})},
+			},
+			pluginsData: []map[string]placementGeneratePluginData{
+				{
+					"initial": placementGeneratePluginData{
+						wantNodes:           []string{"node1", "node2", "node3"},
+						wantAncestors:       []string{},
+						generatedPlacements: []string{"k1:v1", "k1:v2"},
+					},
+				},
+				{
+					"k1:v1": placementGeneratePluginData{
+						wantNodes:           []string{"node1", "node2"},
+						wantAncestors:       []string{"initial"},
+						generatedPlacements: []string{"k2:v1"},
+					},
+				},
+			},
+			wantPlacements: []placementData{
+				{
+					nodes:         []string{"node2"},
+					placementPath: []string{"initial", "k1:v1", "k2:v1"},
+				},
+			},
+			wantStatusCode: fwk.Success,
+		},
+		"Stops when one plugin fails": {
+			nodesInCluster: []*v1.Node{
+				st.MakeNode().Name("node1").Label("k1", "v1").Obj(),
+				st.MakeNode().Name("node2").Label("k1", "v1").Label("k2", "v1").Obj(),
+				st.MakeNode().Name("node3").Label("k1", "v2").Obj(),
+			},
+			namedPlacements: map[string]fwk.Placement{
+				"initial": {},
+				"k1:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v1"})},
+				"k1:v2":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
+			},
+			pluginsData: []map[string]placementGeneratePluginData{
+				{
+					"initial": placementGeneratePluginData{
+						wantNodes:           []string{"node1", "node2", "node3"},
+						wantAncestors:       []string{},
+						generatedPlacements: []string{"k1:v1", "k1:v2"},
+					},
+				},
+				{
+					"k1:v1": placementGeneratePluginData{
+						wantNodes:     []string{"node1", "node2"},
+						wantAncestors: []string{"initial"},
+						status:        fwk.NewStatus(fwk.Error, "error for test"),
+					},
+				},
+			},
+			wantStatusCode: fwk.Error,
+		},
+		"Stops when all placements resolve to zero nodes": {
+			nodesInCluster: []*v1.Node{
+				st.MakeNode().Name("node1").Label("k1", "v3").Obj(),
+				st.MakeNode().Name("node2").Label("k1", "v3").Label("k2", "v1").Obj(),
+				st.MakeNode().Name("node3").Label("k1", "v4").Obj(),
+			},
+			namedPlacements: map[string]fwk.Placement{
+				"initial": {},
+				"k1:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v1"})},
+				"k1:v2":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
+				"k2:v1":   {NodeSelector: makeNodeSelector(map[string]string{"k1": "v2"})},
+			},
+			pluginsData: []map[string]placementGeneratePluginData{
+				{
+					"initial": placementGeneratePluginData{
+						wantNodes:           []string{"node1", "node2", "node3"},
+						wantAncestors:       []string{},
+						generatedPlacements: []string{"k1:v1", "k1:v2"},
+					},
+				},
+				{},
+			},
+			wantStatusCode: fwk.Unschedulable,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, ctx := ktesting.NewTestContext(t)
+
+			nodes := make([]fwk.NodeInfo, len(tt.nodesInCluster))
+
+			for i, node := range tt.nodesInCluster {
+				nodes[i] = framework.NewNodeInfo()
+				nodes[i].SetNode(node)
+			}
+
+			reversePlacementMap := make(map[fwk.Placement]string)
+			for placementName, placement := range tt.namedPlacements {
+				reversePlacementMap[placement] = placementName
+			}
+
+			r := make(Registry)
+			pluginSet := config.PluginSet{}
+			plugins := make([]*testPlacementGeneratePlugin, len(tt.pluginsData))
+			for i, p := range tt.pluginsData {
+				pluginName := fmt.Sprintf("plugin[%d]", i)
+				pluginSet.Enabled = append(pluginSet.Enabled, config.Plugin{Name: pluginName})
+				plugins[i] = &testPlacementGeneratePlugin{
+					name:         pluginName,
+					t:            t,
+					placementMap: tt.namedPlacements,
+					reverseMap:   reversePlacementMap,
+					pluginData:   p,
+				}
+				err := r.Register(pluginName, func(ctx context.Context, _ runtime.Object, fh fwk.Handle) (fwk.Plugin, error) {
+					return plugins[i], nil
+				})
+				if err != nil {
+					t.Fatalf("failed to register PlacementGeneratePlugin")
+				}
+			}
+
+			profile := config.KubeSchedulerProfile{Plugins: &config.Plugins{PlacementGenerate: pluginSet}}
+			fw, err := newFrameworkWithQueueSortAndBind(ctx, r, profile, WithSnapshotSharedLister(cache.NewEmptySnapshot()))
+			if err != nil {
+				t.Fatalf("Unexpected error during calling NewFramework, got %v", err)
+			}
+
+			result, status := fw.RunPlacementGeneratePlugins(ctx, framework.NewCycleState(), nil, nodes)
+
+			if status.Code() != tt.wantStatusCode {
+				t.Errorf("Unexpected status code, got %v, want %v", status.Code(), tt.wantStatusCode)
+			}
+			gotPlacements := make([]placementData, len(result))
+			for i, placement := range result {
+				gotPlacements[i].nodes = make([]string, len(placement.PlacementNodes))
+				for j, node := range placement.PlacementNodes {
+					gotPlacements[i].nodes[j] = node.Node().Name
+				}
+				gotPlacements[i].placementPath = make([]string, len(placement.AncestorPlacements))
+				for j, ancestor := range placement.AncestorPlacements {
+					placementName, ok := reversePlacementMap[*ancestor]
+					if !ok {
+						t.Fatalf("Ancestor placement is not mapped")
+					}
+					gotPlacements[i].placementPath[j] = placementName
+				}
+				placementName, ok := reversePlacementMap[placement.Placement]
+				if !ok {
+					t.Fatalf("Placement is not mapped")
+				}
+				gotPlacements[i].placementPath = append(gotPlacements[i].placementPath, placementName)
+			}
+			if diff := cmp.Diff(tt.wantPlacements, gotPlacements, cmpopts.EquateEmpty(), cmp.AllowUnexported(placementData{})); diff != "" {
+				t.Errorf("Unexpected placements (-want,+got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func makeNodeSelector(labelTerms ...map[string]string) *v1.NodeSelector {
+	selector := &v1.NodeSelector{}
+	for _, term := range labelTerms {
+		selectorTerm := v1.NodeSelectorTerm{}
+		for k, v := range term {
+			selectorTerm.MatchExpressions = append(selectorTerm.MatchExpressions, v1.NodeSelectorRequirement{
+				Key:      k,
+				Operator: v1.NodeSelectorOpIn,
+				Values:   []string{v},
+			})
+		}
+		selector.NodeSelectorTerms = append(selector.NodeSelectorTerms, selectorTerm)
+	}
+	return selector
 }
