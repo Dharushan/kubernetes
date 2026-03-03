@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package e2edra
+package coredra
 
 import (
 	"time"
@@ -25,17 +25,25 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	drautils "k8s.io/kubernetes/test/e2e/dra/utils"
 	e2epod "k8s.io/kubernetes/test/e2e/framework/pod"
+	"k8s.io/kubernetes/test/e2e_dra/dratypes"
 	"k8s.io/kubernetes/test/utils/ktesting"
 )
 
-func coreDRA(tCtx ktesting.TContext, b *drautils.Builder) upgradedTestFunc {
+func SubTest(nodes *drautils.Nodes) dratypes.SubTest {
+	return dratypes.SubTest{
+		Test:            test,
+		DriverResources: drautils.DriverResourcesNow(nodes, 8),
+	}
+}
+
+func test(tCtx ktesting.TContext, b *drautils.Builder) dratypes.UpgradedTestFunc {
 	namespace := tCtx.Namespace()
 	claim := b.ExternalClaim()
 	pod := b.PodExternal(claim.Name)
 	b.Create(tCtx, claim, pod)
 	b.TestPod(tCtx, pod)
 
-	return func(tCtx ktesting.TContext) downgradedTestFunc {
+	return func(tCtx ktesting.TContext) dratypes.DowngradedTestFunc {
 		// Remove pod prepared in step 1.
 		tCtx.ExpectNoError(tCtx.Client().ResourceV1beta1().ResourceClaims(namespace).Delete(tCtx, claim.Name, metav1.DeleteOptions{}))
 		tCtx.ExpectNoError(tCtx.Client().CoreV1().Pods(namespace).Delete(tCtx, pod.Name, metav1.DeleteOptions{}))
