@@ -4785,7 +4785,10 @@ func TestEvaluateNominatedNode(t *testing.T) {
 				}
 				placement.PlacementNodes = append(placement.PlacementNodes, node)
 			}
-			snapshot.AssumePlacement(placement)
+			err := snapshot.AssumePlacement(placement)
+			if err != nil {
+				t.Fatalf("AssumePlacement failed: %v", err)
+			}
 			fw, err := tf.NewFramework(
 				ctx,
 				[]tf.RegisterPluginFunc{
