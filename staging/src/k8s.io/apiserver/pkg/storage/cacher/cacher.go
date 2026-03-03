@@ -247,7 +247,7 @@ func (t *watcherBookmarkTimeBuckets) popExpiredWatchersThreadUnsafe() [][]*cache
 	return expiredWatchers
 }
 
-type filterWithAttrsFunc func(key string, l labels.Set, f fields.Set) bool
+type filterWithAttrsFunc func(key string, l labels.Set, f fields.Set, obj runtime.Object) bool
 
 type indexedTriggerFunc struct {
 	indexName   string
@@ -511,6 +511,10 @@ func (c *Cacher) Watch(ctx context.Context, key string, opts storage.ListOptions
 		return nil, err
 	}
 	pred := opts.Predicate
+	pred.ShardSelector = opts.ShardSelector
+	pred.ShardingStrategy = opts.ShardingStrategy
+	pred.ShardRangeStart = opts.ShardRangeStart
+	pred.ShardRangeEnd = opts.ShardRangeEnd
 	requestedWatchRV, err := c.versioner.ParseResourceVersion(opts.ResourceVersion)
 	if err != nil {
 		return nil, err
@@ -670,6 +674,20 @@ func (c *Cacher) Watch(ctx context.Context, key string, opts storage.ListOptions
 		// We're simulating the immediate watch termination, which boils down to simply
 		// closing the watcher.
 		return newImmediateCloseWatcher(), nil
+	}
+
+	// Track sharded watch metrics
+	isSharded := pred.ShardSelector != nil && !pred.ShardSelector.Empty()
+	if !isSharded {
+		isSharded = pred.ShardingStrategy != ""
+	}
+	if isSharded {
+		metrics.RecordShardedWatchStarted(c.groupResource)
+		originalForget := watcher.forget
+		watcher.forget = func(drainWatcher bool) {
+			metrics.RecordShardedWatchStopped(c.groupResource)
+			originalForget(drainWatcher)
+		}
 	}
 
 	go watcher.processInterval(ctx, cacheInterval, requiredResourceVersion)
@@ -1200,8 +1218,11 @@ func forgetWatcher(c *Cacher, w *cacheWatcher, index int, scope namespacedName, 
 }
 
 func filterWithAttrsAndPrefixFunction(key string, p storage.SelectionPredicate) filterWithAttrsFunc {
-	filterFunc := func(objKey string, label labels.Set, field fields.Set) bool {
+	filterFunc := func(objKey string, label labels.Set, field fields.Set, obj runtime.Object) bool {
 		if !hasPathPrefix(objKey, key) {
+			return false
+		}
+		if matches, _ := p.MatchesSharding(obj); !matches {
 			return false
 		}
 		return p.MatchesObjectAttributes(label, field)

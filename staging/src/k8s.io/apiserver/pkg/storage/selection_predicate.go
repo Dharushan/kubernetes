@@ -18,11 +18,14 @@ package storage
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/sharding"
 	"k8s.io/apiserver/pkg/endpoints/request"
 )
 
@@ -82,12 +85,23 @@ type SelectionPredicate struct {
 	Limit               int64
 	Continue            string
 	AllowWatchBookmarks bool
+	// ShardSelector is the parsed shard selector for filtering objects by hash range.
+	ShardSelector sharding.Selector
+	// ShardingStrategy Instructs the server to shard based on the object's unique ID.
+	ShardingStrategy string
+	// ShardRangeStart Defines the inclusive range (<=) of virtual buckets this client wants to receive
+	ShardRangeStart string
+	// ShardRangeEnd Defines the inclusive range (>=) of virtual buckets this client wants to receive
+	ShardRangeEnd string
 }
 
 // Matches returns true if the given object's labels and fields (as
 // returned by s.GetAttrs) match s.Label and s.Field. An error is
 // returned if s.GetAttrs fails.
 func (s *SelectionPredicate) Matches(obj runtime.Object) (bool, error) {
+	if matched, err := s.MatchesSharding(obj); err != nil || !matched {
+		return matched, err
+	}
 	if s.Empty() {
 		return true, nil
 	}
@@ -166,6 +180,46 @@ func (s *SelectionPredicate) MatcherIndex(ctx context.Context) []MatchValue {
 		}
 	}
 	return result
+}
+
+// MatchesSharding returns true if the given object matches the sharding configuration.
+// If ShardSelector is set and non-empty, it delegates to ShardSelector.Matches().
+// Otherwise falls back to the legacy three-field logic for backward compatibility.
+func (s *SelectionPredicate) MatchesSharding(obj runtime.Object) (bool, error) {
+	// New selector-based path
+	if s.ShardSelector != nil && !s.ShardSelector.Empty() {
+		return s.ShardSelector.Matches(obj)
+	}
+
+	// Legacy three-field path (backward compat)
+	if s.ShardingStrategy == "" {
+		return true, nil
+	}
+	if s.ShardingStrategy != "uid" {
+		return true, nil
+	}
+
+	metaAccessor, err := meta.Accessor(obj)
+	if err != nil {
+		return false, err
+	}
+	uid := metaAccessor.GetUID()
+	hash := hashUID(string(uid))
+
+	if s.ShardRangeStart != "" && hash < s.ShardRangeStart {
+		return false, nil
+	}
+	if s.ShardRangeEnd != "" && hash >= s.ShardRangeEnd {
+		return false, nil
+	}
+	return true, nil
+}
+
+// hashUID computes a hash of the UID for sharding.
+// By explicitly hashing, we control the distribution algorithm
+func hashUID(uid string) string {
+	h := sha256.Sum256([]byte(uid))
+	return hex.EncodeToString(h[:])
 }
 
 func isNamespaceScopedRequest(ctx context.Context) (string, bool) {
