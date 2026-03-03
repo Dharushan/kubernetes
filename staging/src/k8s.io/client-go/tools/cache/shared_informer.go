@@ -35,6 +35,7 @@ import (
 	"k8s.io/utils/buffer"
 	"k8s.io/utils/clock"
 	"k8s.io/utils/ptr"
+	utiltrace "k8s.io/utils/trace"
 
 	"k8s.io/klog/v2"
 
@@ -1213,7 +1214,8 @@ type processorListener struct {
 	addCh  chan interface{}
 	done   chan struct{}
 
-	handler ResourceEventHandler
+	handler    ResourceEventHandler
+	traceField utiltrace.Field
 
 	syncTracker       *synctrack.SingleFileTracker
 	upstreamHasSynced DoneChecker
@@ -1261,6 +1263,7 @@ func (p *processorListener) HasSyncedChecker() DoneChecker {
 }
 
 func newProcessListener(logger klog.Logger, handler ResourceEventHandler, requestedResyncPeriod, resyncPeriod time.Duration, now time.Time, bufferSize int, hasSynced DoneChecker) *processorListener {
+	handlerName := nameForHandler(handler)
 	ret := &processorListener{
 		logger:                logger,
 		nextCh:                make(chan interface{}),
@@ -1268,7 +1271,8 @@ func newProcessListener(logger klog.Logger, handler ResourceEventHandler, reques
 		done:                  make(chan struct{}),
 		upstreamHasSynced:     hasSynced,
 		handler:               handler,
-		syncTracker:           synctrack.NewSingleFileTracker(fmt.Sprintf("%s + event handler %s", hasSynced.Name(), nameForHandler(handler))),
+		traceField:            utiltrace.Field{Key: "handler", Value: handlerName},
+		syncTracker:           synctrack.NewSingleFileTracker(fmt.Sprintf("%s + event handler %s", hasSynced.Name(), handlerName)),
 		pendingNotifications:  *buffer.NewRingGrowing(bufferSize),
 		requestedResyncPeriod: requestedResyncPeriod,
 		resyncPeriod:          resyncPeriod,
@@ -1337,13 +1341,19 @@ func (p *processorListener) run() {
 
 			switch notification := next.(type) {
 			case updateNotification:
+				trace := utiltrace.New("processorListener handler OnUpdate", p.traceField)
+				defer trace.LogIfLong(100 * time.Millisecond)
 				p.handler.OnUpdate(notification.oldObj, notification.newObj)
 			case addNotification:
+				trace := utiltrace.New("processorListener handler OnAdd", p.traceField)
+				defer trace.LogIfLong(100 * time.Millisecond)
 				p.handler.OnAdd(notification.newObj, notification.isInInitialList)
 				if notification.isInInitialList {
 					p.syncTracker.Finished()
 				}
 			case deleteNotification:
+				trace := utiltrace.New("processorListener handler OnDelete", p.traceField)
+				defer trace.LogIfLong(100 * time.Millisecond)
 				p.handler.OnDelete(notification.oldObj)
 			default:
 				utilruntime.HandleErrorWithLogger(p.logger, nil, "unrecognized notification", "notificationType", fmt.Sprintf("%T", next))
