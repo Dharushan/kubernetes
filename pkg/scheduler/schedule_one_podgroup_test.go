@@ -694,8 +694,10 @@ func TestPodGroupSchedulingAlgorithm(t *testing.T) {
 			name := fmt.Sprintf("%s (TopologyAwareWorkloadScheduling=%v)", tt.name, tasEnabled)
 			t.Run(name, func(t *testing.T) {
 				if tasEnabled {
-					featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.GenericWorkload, true)
-					featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.TopologyAwareWorkloadScheduling, true)
+					featuregatetesting.SetFeatureGatesDuringTest(t, utilfeature.DefaultFeatureGate, featuregatetesting.FeatureOverrides{
+						features.TopologyAwareWorkloadScheduling: true,
+						features.GenericWorkload:                 true,
+					})
 				}
 
 				logger, ctx := ktesting.NewTestContext(t)

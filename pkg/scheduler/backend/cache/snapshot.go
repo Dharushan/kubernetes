@@ -298,12 +298,11 @@ func (s *Snapshot) forgetAllAssumedPods(logger klog.Logger) {
 // AssumePlacement sets placement context in the snapshot.
 // The snapshot should not be updated if a placement is assumed.
 // The placement should be unset with ForgetPlacement once it's no longer needed.
-// Using this function with a placement already assumed will replace the previous placement.
 // This function should only be used by the scheduler to limit the node candidates for scheduling.
 // This function is not thread safe, so it should be executed when no other routines can write/read from the snapshot.
 func (s *Snapshot) AssumePlacement(placement *fwk.PlacementInfo) error {
 	if len(placement.AncestorPlacements) == 0 {
-		// nil selector means all nodes in the cluster
+		// no ancestors means it's the root placement which contains all nodes, thus there's not point in replacing the list of nodes.
 		s.ForgetPlacement()
 		return nil
 	}

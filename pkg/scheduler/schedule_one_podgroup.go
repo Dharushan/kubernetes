@@ -496,15 +496,11 @@ func (sched *Scheduler) podGroupSchedulingPlacementAlgorithm(ctx context.Context
 		},
 	}
 
-	if len(placements) == 0 {
-		return sched.podGroupAlgorithmFailure(ctx, podGroupInfo, fwk.NewStatus(fwk.UnschedulableAndUnresolvable, "no placements available"))
-	}
-
 	results := make([]placementResult, len(placements))
 	successfulResults := make([]placementResult, 0, len(placements))
 
 	for i, placement := range placements {
-		logger.V(4).Info("Setting placement in snapshot", "placement", placement.Placement, "ancestorPlacements", placement.AncestorPlacements)
+		logger.V(4).Info("Assuming placement in snapshot", "placement", placement.Placement, "ancestorPlacements", placement.AncestorPlacements)
 		err := sched.nodeInfoSnapshot.AssumePlacement(placement)
 		if err != nil {
 			return sched.podGroupAlgorithmFailure(ctx, podGroupInfo, fwk.AsStatus(err))

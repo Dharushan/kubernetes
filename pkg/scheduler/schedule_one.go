@@ -718,7 +718,6 @@ func (sched *Scheduler) findNodesThatFitPod(ctx context.Context, schedFramework 
 func (sched *Scheduler) evaluateNominatedNode(ctx context.Context, pod *v1.Pod, schedFramework framework.Framework, state fwk.CycleState, nodeHint string, diagnosis framework.Diagnosis) ([]fwk.NodeInfo, error) {
 	// In the future we could potentially use the hint if the nominated node failed.
 	// https://github.com/kubernetes/kubernetes/issues/135163
-	logger := klog.FromContext(ctx)
 	nnn := pod.Status.NominatedNodeName
 	if len(nnn) == 0 {
 		nnn = nodeHint
@@ -731,6 +730,7 @@ func (sched *Scheduler) evaluateNominatedNode(ctx context.Context, pod *v1.Pod, 
 		}
 		// It's not an error if NNN is in the cluster but not in the placement.
 		// This can happen during the pod group placement scheduling cycle, where we simulate multiple potential placements.
+		logger := klog.FromContext(ctx)
 		logger.V(4).Info("Pod's nominated node is present in the cluster but not available in the current placement", "pod", klog.KObj(pod), "node", pod.Status.NominatedNodeName)
 		return nil, nil
 	}

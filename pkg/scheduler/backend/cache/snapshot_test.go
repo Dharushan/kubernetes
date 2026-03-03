@@ -797,7 +797,7 @@ func TestSnapshot_Placement(t *testing.T) {
 				if len(pods) != 1 {
 					t.Fatalf("unexpected number of pods on node, want: %v, got: %v", 1, len(pods))
 				}
-				if diff := cmp.Diff(pods[0], podInfo, cmpopts.IgnoreUnexported(framework.PodInfo{})); diff != "" {
+				if diff := cmp.Diff(podInfo, pods[0], cmpopts.IgnoreUnexported(framework.PodInfo{})); diff != "" {
 					t.Errorf("pod from placement is not equal to pod from snapshot (-want +got):\n%s", diff)
 				}
 			},
