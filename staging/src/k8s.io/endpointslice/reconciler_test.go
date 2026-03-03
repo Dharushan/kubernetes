@@ -119,7 +119,7 @@ var defaultMaxEndpointsPerSlice = int32(100)
 // Even when there are no pods, we want to have a placeholder slice for each service
 func TestReconcileEmpty(t *testing.T) {
 	client := newClientset()
-	setupMetrics()
+	resetMetrics()
 	namespace := "test"
 	svc, _ := newServiceAndEndpointMeta("foo", namespace)
 
@@ -473,7 +473,7 @@ func TestReconcile1Pod(t *testing.T) {
 	for name, testCase := range testCases {
 		t.Run(name, func(t *testing.T) {
 			client := newClientset()
-			setupMetrics()
+			resetMetrics()
 			triggerTime := time.Now().UTC()
 			r := newReconciler(client, []*corev1.Node{node1}, defaultMaxEndpointsPerSlice)
 			reconcileHelper(t, r, &testCase.service, []*corev1.Pod{pod1}, []*discovery.EndpointSlice{}, triggerTime)
@@ -579,7 +579,7 @@ func TestReconcile1EndpointSlice(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.desc, func(t *testing.T) {
 			client := newClientset()
-			setupMetrics()
+			resetMetrics()
 
 			existingSlices := []*discovery.EndpointSlice{}
 			if tc.existing != nil {
@@ -732,7 +732,7 @@ func TestReconcile1EndpointSlicePublishNotReadyAddresses(t *testing.T) {
 // reconcile should create 3 slices, completely filling 2 of them
 func TestReconcileManyPods(t *testing.T) {
 	client := newClientset()
-	setupMetrics()
+	resetMetrics()
 	namespace := "test"
 	svc, _ := newServiceAndEndpointMeta("foo", namespace)
 
@@ -765,7 +765,7 @@ func TestReconcileManyPods(t *testing.T) {
 // this approach requires 1 update + 1 create instead of 2 updates + 1 create
 func TestReconcileEndpointSlicesSomePreexisting(t *testing.T) {
 	client := newClientset()
-	setupMetrics()
+	resetMetrics()
 	namespace := "test"
 	svc, endpointMeta := newServiceAndEndpointMeta("foo", namespace)
 
@@ -821,7 +821,7 @@ func TestReconcileEndpointSlicesSomePreexisting(t *testing.T) {
 // this approach requires 2 creates instead of 2 updates + 1 create
 func TestReconcileEndpointSlicesSomePreexistingWorseAllocation(t *testing.T) {
 	client := newClientset()
-	setupMetrics()
+	resetMetrics()
 	namespace := "test"
 	svc, endpointMeta := newServiceAndEndpointMeta("foo", namespace)
 
@@ -978,7 +978,7 @@ func TestReconcileEndpointSlicesServicesReservedLabels(t *testing.T) {
 // reconcile repacks the endpoints into 3 slices, and deletes the extras
 func TestReconcileEndpointSlicesRecycling(t *testing.T) {
 	client := newClientset()
-	setupMetrics()
+	resetMetrics()
 	namespace := "test"
 	svc, endpointMeta := newServiceAndEndpointMeta("foo", namespace)
 
@@ -1028,7 +1028,7 @@ func TestReconcileEndpointSlicesRecycling(t *testing.T) {
 // for update.
 func TestReconcileEndpointSlicesUpdatePacking(t *testing.T) {
 	client := newClientset()
-	setupMetrics()
+	resetMetrics()
 	namespace := "test"
 	svc, endpointMeta := newServiceAndEndpointMeta("foo", namespace)
 
@@ -1087,7 +1087,7 @@ func TestReconcileEndpointSlicesUpdatePacking(t *testing.T) {
 // address type will be replaced with a newer IPv4 type.
 func TestReconcileEndpointSlicesReplaceDeprecated(t *testing.T) {
 	client := newClientset()
-	setupMetrics()
+	resetMetrics()
 	namespace := "test"
 
 	svc, endpointMeta := newServiceAndEndpointMeta("foo", namespace)
@@ -1160,7 +1160,7 @@ func TestReconcileEndpointSlicesRecreation(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			client := newClientset()
-			setupMetrics()
+			resetMetrics()
 			namespace := "test"
 
 			svc, endpointMeta := newServiceAndEndpointMeta("foo", namespace)
@@ -1209,7 +1209,7 @@ func TestReconcileEndpointSlicesRecreation(t *testing.T) {
 // This test ensures that EndpointSlices are grouped correctly in that case.
 func TestReconcileEndpointSlicesNamedPorts(t *testing.T) {
 	client := newClientset()
-	setupMetrics()
+	resetMetrics()
 	namespace := "test"
 
 	portNameIntStr := intstr.IntOrString{
@@ -1317,7 +1317,7 @@ func TestReconcileMaxEndpointsPerSlice(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(fmt.Sprintf("maxEndpointsPerSlice: %d", testCase.maxEndpointsPerSlice), func(t *testing.T) {
 			client := newClientset()
-			setupMetrics()
+			resetMetrics()
 			r := newReconciler(client, []*corev1.Node{{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}}, testCase.maxEndpointsPerSlice)
 			reconcileHelper(t, r, &svc, pods, []*discovery.EndpointSlice{}, time.Now())
 			expectUnorderedSlicesWithLengths(t, fetchEndpointSlices(t, client, namespace), testCase.expectedSliceLengths)
@@ -1328,7 +1328,7 @@ func TestReconcileMaxEndpointsPerSlice(t *testing.T) {
 
 func TestReconcileEndpointSlicesMetrics(t *testing.T) {
 	client := newClientset()
-	setupMetrics()
+	resetMetrics()
 	namespace := "test"
 	svc, _ := newServiceAndEndpointMeta("foo", namespace)
 
@@ -1353,8 +1353,8 @@ func TestReconcileEndpointSlicesMetrics(t *testing.T) {
 }
 
 func TestReconcileEndpointSlicesMetrics_EndpointsAddedPerSync_CollectAndCompare(t *testing.T) {
-	setupMetrics()
-	t.Cleanup(setupMetrics)
+	resetMetrics()
+	t.Cleanup(resetMetrics)
 
 	client := newClientset()
 	namespace := "test"
@@ -1405,8 +1405,8 @@ endpoint_slice_controller_endpoints_added_per_sync_count 1
 }
 
 func TestReconcileEndpointSlicesMetrics_EndpointsRemovedPerSync_CollectAndCompare(t *testing.T) {
-	setupMetrics()
-	t.Cleanup(setupMetrics)
+	resetMetrics()
+	t.Cleanup(resetMetrics)
 
 	client := newClientset()
 	namespace := "test"
@@ -1459,8 +1459,8 @@ endpoint_slice_controller_endpoints_removed_per_sync_count 1
 }
 
 func TestReconcileEndpointSlicesMetrics_GaugeUpdates(t *testing.T) {
-	setupMetrics()
-	t.Cleanup(setupMetrics)
+	resetMetrics()
+	t.Cleanup(resetMetrics)
 
 	client := newClientset()
 	namespace := "test"
@@ -1575,8 +1575,8 @@ func TestReconcilerFinalizeSvcDeletionTimestamp(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			client := newClientset()
-			setupMetrics()
-			t.Cleanup(setupMetrics)
+			resetMetrics()
+			t.Cleanup(resetMetrics)
 			r := newReconciler(client, []*corev1.Node{{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}}, defaultMaxEndpointsPerSlice)
 
 			namespace := "test"
@@ -1829,8 +1829,8 @@ func TestReconcilerPodMissingNode(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			client := newClientset()
-			setupMetrics()
-			t.Cleanup(setupMetrics)
+			resetMetrics()
+			t.Cleanup(resetMetrics)
 			r := newReconciler(client, tc.existingNodes, defaultMaxEndpointsPerSlice)
 			logger, _ := ktesting.NewTestContext(t)
 
@@ -2060,8 +2060,8 @@ func TestReconcileTopology(t *testing.T) {
 			createEndpointSlices(t, client, ns, tc.existingSlices)
 			logger, _ := ktesting.NewTestContext(t)
 
-			setupMetrics()
-			t.Cleanup(setupMetrics)
+			resetMetrics()
+			t.Cleanup(resetMetrics)
 			r := newReconciler(client, tc.nodes, defaultMaxEndpointsPerSlice)
 			if tc.topologyCacheEnabled {
 				r.topologyCache = topologycache.NewTopologyCache()
@@ -2323,8 +2323,8 @@ func TestReconcile_TrafficDistribution(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			client := newClientset()
 			logger, _ := ktesting.NewTestContext(t)
-			setupMetrics()
-			t.Cleanup(setupMetrics)
+			resetMetrics()
+			t.Cleanup(resetMetrics)
 
 			r := newReconciler(client, nodes, defaultMaxEndpointsPerSlice)
 			r.preferSameTrafficDistribution = tc.preferSameFeatureGateEnabled
@@ -2376,8 +2376,8 @@ func TestReconcile_TrafficDistribution(t *testing.T) {
 func TestReconcileHeadlessServiceNoPorts(t *testing.T) {
 	namespace := "test"
 	client := newClientset()
-	setupMetrics()
-	t.Cleanup(setupMetrics)
+	resetMetrics()
+	t.Cleanup(resetMetrics)
 
 	svc := corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{
@@ -2681,9 +2681,7 @@ func handleErr(t *testing.T, err error, metricName string) {
 	}
 }
 
-// setupMetrics resets EndpointSlice metrics to a clean state between tests.
-// Metrics are registered once via init().
-func setupMetrics() {
+func resetMetrics() {
 	metrics.NumEndpointSlices.Reset()
 	metrics.DesiredEndpointSlices.Reset()
 	metrics.EndpointsDesired.Reset()
