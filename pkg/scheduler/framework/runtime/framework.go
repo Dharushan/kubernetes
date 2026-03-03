@@ -1862,7 +1862,7 @@ func (f *frameworkImpl) RunPlacementGeneratePlugins(ctx context.Context, state f
 	if len(nodes) == 0 {
 		return nil, fwk.NewStatus(fwk.Unschedulable, "no initial nodes to generate placements from")
 	}
-	currentParents := []*fwk.PlacementInfo{
+	placements = []*fwk.PlacementInfo{
 		{
 			Placement: fwk.Placement{
 				NodeSelector: nil,
@@ -1872,25 +1872,25 @@ func (f *frameworkImpl) RunPlacementGeneratePlugins(ctx context.Context, state f
 	}
 
 	for _, pl := range f.placementGeneratePlugins {
-		nextParents, status := f.runPlacementGeneratePluginForAllParents(ctx, pl, state, podGroup, currentParents)
+		nestedPlacements, status := f.runChainedPlacementGeneratePlugin(ctx, pl, state, podGroup, placements)
 		if !status.IsSuccess() {
 			return nil, status.WithPlugin(pl.Name())
 		}
 
 		// If the chain produced no feasible domains, we can stop early.
-		if len(nextParents) == 0 {
+		if len(nestedPlacements) == 0 {
 			return nil, fwk.NewStatus(fwk.Unschedulable, "no feasible domains found").WithPlugin(pl.Name())
 		}
 
-		currentParents = nextParents
+		placements = nestedPlacements
 	}
 
-	return currentParents, nil
+	return placements, nil
 }
 
-func (f *frameworkImpl) runPlacementGeneratePluginForAllParents(ctx context.Context, pl fwk.PlacementGeneratePlugin, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, parentPlacements []*fwk.PlacementInfo) ([]*fwk.PlacementInfo, *fwk.Status) {
-	var nextParents []*fwk.PlacementInfo
-	for _, parent := range parentPlacements {
+func (f *frameworkImpl) runChainedPlacementGeneratePlugin(ctx context.Context, pl fwk.PlacementGeneratePlugin, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, placements []*fwk.PlacementInfo) ([]*fwk.PlacementInfo, *fwk.Status) {
+	var nestedPlacements []*fwk.PlacementInfo
+	for _, parent := range placements {
 		generatePlacementsResult, status := f.runPlacementGeneratePlugin(ctx, pl, state, podGroup, parent)
 
 		if !status.IsSuccess() {
@@ -1908,7 +1908,7 @@ func (f *frameworkImpl) runPlacementGeneratePluginForAllParents(ctx context.Cont
 
 			// Only propagate placements that actually have feasible nodes
 			if len(matchingNodes) > 0 {
-				nextParents = append(nextParents, &fwk.PlacementInfo{
+				nestedPlacements = append(nestedPlacements, &fwk.PlacementInfo{
 					AncestorPlacements: append(parent.AncestorPlacements, &parent.Placement),
 					Placement: fwk.Placement{
 						NodeSelector: p.NodeSelector,
@@ -1918,7 +1918,7 @@ func (f *frameworkImpl) runPlacementGeneratePluginForAllParents(ctx context.Cont
 			}
 		}
 	}
-	return nextParents, nil
+	return nestedPlacements, nil
 }
 
 func (f *frameworkImpl) runPlacementGeneratePlugin(ctx context.Context, pl fwk.PlacementGeneratePlugin, state fwk.PodGroupCycleState, podGroup fwk.PodGroupInfo, parentPlacement *fwk.PlacementInfo) (*fwk.GeneratePlacementsResult, *fwk.Status) {
