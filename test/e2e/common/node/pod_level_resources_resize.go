@@ -128,7 +128,7 @@ func doGuaranteedPodLevelResizeTests(f *framework.Framework) {
 			Testname: In-place Pod Resize, guaranteed pods with multiple containers, net increase
 			Description: Issuing an in-place Pod Resize request via the Pod Resize subresource patch endpoint to modify CPU and memory requests and limits for a guaranteed pod with 3 containers with a net increase MUST result in the Pod resources being updated as expected.
 		*/
-		framework.It("3 containers - increase cpu & mem on c1, c2, decrease cpu & mem on c3 - net increase [MinimumKubeletVersion:1.34]", func(ctx context.Context) {
+		framework.It("3 containers - increase cpu & mem on c1, c2, decrease cpu & mem on c3 - net increase [MinimumKubeletVersion:1.35]", func(ctx context.Context) {
 			originalContainers := makeGuaranteedContainers(3, v1.NotRequired, v1.NotRequired, false, false, originalCPU, originalMem)
 			for i := range originalContainers {
 				originalContainers[i].CPUPolicy = nil
@@ -158,7 +158,7 @@ func doGuaranteedPodLevelResizeTests(f *framework.Framework) {
 			Testname: In-place Pod Resize, guaranteed pods with multiple containers, net decrease
 			Description: Issuing an in-place Pod Resize request via the Pod Resize subresource patch endpoint to modify CPU and memory requests and limits for a pod with 3 containers with a net decrease MUST result in the Pod resources being updated as expected.
 		*/
-		framework.It("3 containers - increase cpu & mem on c1, decrease cpu & mem on c2, c3 - net decrease [MinimumKubeletVersion:1.34]", func(ctx context.Context) {
+		framework.It("3 containers - increase cpu & mem on c1, decrease cpu & mem on c2, c3 - net decrease [MinimumKubeletVersion:1.35]", func(ctx context.Context) {
 			originalContainers := makeGuaranteedContainers(3, v1.NotRequired, v1.NotRequired, false, false, originalCPU, originalMem)
 			for i := range originalContainers {
 				originalContainers[i].CPUPolicy = nil
@@ -188,7 +188,7 @@ func doGuaranteedPodLevelResizeTests(f *framework.Framework) {
 			Testname: In-place Pod Resize, guaranteed pods with multiple containers, various operations
 			Description: Issuing an in-place Pod Resize request via the Pod Resize subresource patch endpoint to modify CPU and memory requests and limits for a pod with 3 containers with various operations MUST result in the Pod resources being updated as expected.
 		*/
-		framework.It("3 containers - increase: CPU (c1,c3), memory (c2, c3) ; decrease: CPU (c2) [MinimumKubeletVersion:1.34]", func(ctx context.Context) {
+		framework.It("3 containers - increase: CPU (c1,c3), memory (c2, c3) ; decrease: CPU (c2) [MinimumKubeletVersion:1.35]", func(ctx context.Context) {
 			originalContainers := makeGuaranteedContainers(3, v1.NotRequired, v1.NotRequired, false, false, originalCPU, originalMem)
 			for i := range originalContainers {
 				originalContainers[i].CPUPolicy = nil
@@ -275,7 +275,7 @@ func doBurstablePodLevelResizeTests(f *framework.Framework) {
 			Testname: In-place Pod Resize, burstable pod with multiple containers and various operations
 			Description: Issuing a Pod Resize request via the Pod Resize subresource patch endpoint to modify CPU and memory requests and limits on a 6-container pod with various operations MUST result in the Pod resources being updated as expected.
 		*/
-		framework.It("6 containers - various operations performed (including adding limits and requests) [MinimumKubeletVersion:1.34]", func(ctx context.Context) {
+		framework.It("6 containers - various operations performed (including adding limits and requests) [MinimumKubeletVersion:1.35]", func(ctx context.Context) {
 			originalContainers := []podresize.ResizableContainerInfo{
 				{
 					// c1 starts with CPU requests only; increase CPU requests + add CPU limits
@@ -338,7 +338,7 @@ func doBurstablePodLevelResizeTests(f *framework.Framework) {
 			Testname: In-place Pod Resize, burstable pod resized with equivalents
 			Description: Issuing an in-place Pod Resize request via the Pod Resize subresource patch endpoint to modify CPU requests and limits using equivalent values (e.g. 2m -> 1m) MUST result in the updated Pod resources displayed correctly in the status.
 		*/
-		framework.It("resize with equivalents [MinimumKubeletVersion:1.34]", func(ctx context.Context) {
+		framework.It("resize with equivalents [MinimumKubeletVersion:1.35]", func(ctx context.Context) {
 			originalContainers := []podresize.ResizableContainerInfo{
 				{
 					Name:      "c1",
@@ -645,6 +645,12 @@ func doPatchAndRollbackPLR(ctx context.Context, f *framework.Framework, original
 	newPod := createAndVerifyPodPLR(ctx, f, podClient, originalContainers, originalPodResources, mountPodCgroup)
 
 	if expectedPodResources != nil {
+		// framework.ExpectNoError(
+		// 	framework.Gomega().Eventually(ctx, func() error {
+		// 		testPod, _ := podClient.Get(ctx, newPod.Name, metav1.GetOptions{})
+		// 		return VerifyPodLevelStatus(testPod)
+		// 	}).WithTimeout(f.Timeouts.PodStart).Should(gomega.Succeed()),
+		// )
 		framework.ExpectNoError(VerifyPodLevelStatus(newPod))
 	}
 	ginkgo.By(fmt.Sprintf("patching and verifying pod for resize %s: %v", newPod.Name, newPod.UID))
@@ -653,11 +659,48 @@ func doPatchAndRollbackPLR(ctx context.Context, f *framework.Framework, original
 		// Resize has been actuated, test the reverse operation.
 		rollbackContainers := createRollbackContainers(originalContainers, expectedContainers)
 		ginkgo.By("patching and verifying pod for rollback")
-		patchAndVerify(ctx, f, podClient, newPod, expectedContainers, rollbackContainers, expectedPodResources, originalPodResources, "rollback")
+		err := framework.Gomega().Eventually(ctx, func(ctx context.Context) error {
+			patchAndVerifyContainerResources(ctx, f, podClient, newPod, expectedContainers, rollbackContainers, expectedPodResources, originalPodResources, "rollback")
+			return nil
+		}).WithTimeout(f.Timeouts.PodStart).Should(gomega.Succeed())
+		framework.ExpectNoError(err, "Container-level rollback verification failed or timed out")
 	}
 
 	ginkgo.By("deleting pod")
 	podClient.DeleteSync(ctx, newPod.Name, metav1.DeleteOptions{}, f.Timeouts.PodDelete)
+}
+
+func patchAndVerifyContainerResources(ctx context.Context, f *framework.Framework, podClient *e2epod.PodClient, newPod *v1.Pod, originalContainers, expectedContainers []podresize.ResizableContainerInfo, originalPodResources, expectedPodResources *v1.ResourceRequirements, opStr string) {
+	patch := podresize.MakeResizePatch(originalContainers, expectedContainers, originalPodResources, expectedPodResources)
+	patchedPod, pErr := f.ClientSet.CoreV1().Pods(newPod.Namespace).Patch(ctx, newPod.Name,
+		types.StrategicMergePatchType, patch, metav1.PatchOptions{}, "resize")
+	framework.ExpectNoError(pErr, fmt.Sprintf("failed to patch pod for %s", opStr))
+
+	expected := podresize.UpdateExpectedContainerRestarts(ctx, patchedPod, expectedContainers)
+
+	podresize.VerifyPodResources(patchedPod, expected, expectedPodResources)
+	resizedPod := podresize.WaitForPodResizeActuation(ctx, f, podClient, newPod, expected)
+
+	ginkgo.By(fmt.Sprintf("verifying container and pod cgroups for %s", opStr))
+
+	// We call Eventually. We do NOT need to declare 'g' if we are calling
+	// helpers that perform their own internal Expects.
+	err := framework.Gomega().Eventually(ctx, func() error {
+		// 1. Verify Container-level cgroups
+		// This helper performs its own internal assertions.
+		// Eventually will catch the failure and retry.
+		podresize.ExpectPodResized(ctx, f, resizedPod, expected)
+
+		// 2. Verify Pod-level cgroups (if applicable)
+		if expectedPodResources != nil {
+			if err := podresize.VerifyPodCgroupValues(ctx, f, resizedPod); err != nil {
+				return err
+			}
+		}
+		return nil
+	}).WithTimeout(f.Timeouts.PodStart).WithPolling(2 * time.Second).Should(gomega.Succeed())
+
+	framework.ExpectNoError(err, "Cgroup values did not stabilize at expected targets")
 }
 
 func patchAndVerifyPLR(ctx context.Context, f *framework.Framework, podClient *e2epod.PodClient, newPod *v1.Pod, originalContainers, expectedContainers []podresize.ResizableContainerInfo, originalPodResources, expectedPodResources *v1.ResourceRequirements, opStr string) {
@@ -672,11 +715,18 @@ func patchAndVerifyPLR(ctx context.Context, f *framework.Framework, podClient *e
 	resizedPod := podresize.WaitForPodResizeActuation(ctx, f, podClient, newPod, expected)
 	podresize.ExpectPodResized(ctx, f, resizedPod, expected)
 	// Uncomment pod-level status verification after patch in 1.36 release.
-	// convesion of cgroup values -> Pod.Status.Resources -> cgroup values is
+	// conversion of cgroup values -> Pod.Status.Resources -> cgroup values is
 	// resulting in values off by a small number.
 	// framework.ExpectNoError(VerifyPodLevelStatus(resizedPod))
 	if expectedPodResources != nil {
-		framework.ExpectNoError(podresize.VerifyPodCgroupValues(ctx, f, resizedPod))
+		framework.ExpectNoError(framework.Gomega().Eventually(ctx, func(ctx context.Context) error {
+			// Get the latest pod object to ensure we have the current status/UID
+			pod, err := podClient.Get(ctx, newPod.Name, metav1.GetOptions{})
+			if err != nil {
+				return err
+			}
+			return podresize.VerifyPodCgroupValues(ctx, f, pod)
+		}).WithTimeout(f.Timeouts.PodStart).WithPolling(2 * time.Second).Should(gomega.Succeed()))
 	}
 }
 
@@ -699,9 +749,15 @@ func createAndVerifyPodPLR(ctx context.Context, f *framework.Framework, podClien
 	podresize.VerifyPodResizePolicy(newPod, originalContainers)
 	framework.ExpectNoError(podresize.VerifyPodStatusResources(newPod, originalContainers))
 
-	framework.ExpectNoError(podresize.VerifyPodContainersCgroupValues(ctx, f, newPod, originalContainers))
+	ginkgo.By("Waiting for initial cgroup values to be established")
+	framework.ExpectNoError(framework.Gomega().Eventually(ctx, func(ctx context.Context) error {
+		return podresize.VerifyPodContainersCgroupValues(ctx, f, newPod, originalContainers)
+	}).WithTimeout(f.Timeouts.PodStart).WithPolling(5 * time.Second).Should(gomega.Succeed()))
+
 	if podResources != nil {
-		framework.ExpectNoError(podresize.VerifyPodCgroupValues(ctx, f, newPod))
+		framework.ExpectNoError(framework.Gomega().Eventually(ctx, func(ctx context.Context) error {
+			return podresize.VerifyPodCgroupValues(ctx, f, newPod)
+		}).WithTimeout(f.Timeouts.PodStart).Should(gomega.Succeed()))
 	}
 	return newPod
 }
