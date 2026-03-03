@@ -37,6 +37,7 @@ import (
 	resourcealphaapi "k8s.io/api/resource/v1alpha3"
 	resourcev1beta1 "k8s.io/api/resource/v1beta1"
 	resourcev1beta2 "k8s.io/api/resource/v1beta2"
+	schedulingv1alpha2 "k8s.io/api/scheduling/v1alpha2"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -2015,6 +2016,71 @@ var _ = framework.SIGDescribe("node")(framework.WithLabel("DRA"), func() {
 		})
 	}
 
+	podGroupResourceClaimTests := func() {
+		nodes := drautils.NewNodes(f, 1, 1)
+		driver := drautils.NewDriver(f, nodes, drautils.DriverResources(1))
+		b := drautils.NewBuilder(f, driver)
+
+		f.It("allocates devices for PodGroups", func(ctx context.Context) {
+			tCtx := f.TContext(ctx)
+
+			podGroupClaimName := "podgroup-claim"
+			claim := b.ExternalClaim()
+			pod := b.PodExternal(claim.Name)
+			pod.Spec.ResourceClaims[0].PodGroupResourceClaim = &podGroupClaimName
+			pod.Spec.ResourceClaims[0].ResourceClaimName = nil
+
+			workload := &schedulingv1alpha2.Workload{
+				ObjectMeta: metav1.ObjectMeta{
+					GenerateName: "workload-",
+				},
+				Spec: schedulingv1alpha2.WorkloadSpec{
+					PodGroupTemplates: []schedulingv1alpha2.PodGroupTemplate{
+						{
+							Name: "group",
+							SchedulingPolicy: schedulingv1alpha2.PodGroupSchedulingPolicy{
+								Basic: &schedulingv1alpha2.BasicSchedulingPolicy{},
+							},
+							ResourceClaims: []schedulingv1alpha2.PodGroupResourceClaim{
+								{
+									Name:              podGroupClaimName,
+									ResourceClaimName: &claim.Name,
+								},
+							},
+						},
+					},
+				},
+			}
+			workload, err := f.ClientSet.SchedulingV1alpha2().Workloads(f.Namespace.Name).Create(tCtx, workload, metav1.CreateOptions{})
+			tCtx.ExpectNoError(err)
+
+			podGroupTemplate := workload.Spec.PodGroupTemplates[0]
+			podGroup := &schedulingv1alpha2.PodGroup{
+				ObjectMeta: metav1.ObjectMeta{
+					GenerateName: workload.Name + "-" + podGroupTemplate.Name + "-",
+				},
+				Spec: schedulingv1alpha2.PodGroupSpec{
+					PodGroupTemplateRef: &schedulingv1alpha2.PodGroupTemplateReference{
+						Workload: &schedulingv1alpha2.WorkloadPodGroupTemplateReference{
+							WorkloadName:         workload.Name,
+							PodGroupTemplateName: podGroupTemplate.Name,
+						},
+					},
+					SchedulingPolicy: podGroupTemplate.SchedulingPolicy,
+					ResourceClaims:   podGroupTemplate.ResourceClaims,
+				},
+			}
+			podGroup, err = f.ClientSet.SchedulingV1alpha2().PodGroups(f.Namespace.Name).Create(tCtx, podGroup, metav1.CreateOptions{})
+			tCtx.ExpectNoError(err)
+
+			pod.Spec.SchedulingGroup = &v1.PodSchedulingGroup{
+				PodGroupName: &podGroup.Name,
+			}
+			b.Create(tCtx, claim, pod)
+			b.TestPod(tCtx, pod)
+		})
+	}
+
 	// It is okay to use the same context multiple times (like "control plane"),
 	// as long as the test names the still remain unique overall.
 
@@ -2033,6 +2099,8 @@ var _ = framework.SIGDescribe("node")(framework.WithLabel("DRA"), func() {
 	framework.Context("kubelet", feature.DynamicResourceAllocation, "with v1beta2 API", v1beta2Tests)
 
 	framework.Context("kubelet", feature.DynamicResourceAllocation, f.WithFeatureGate(features.DRAPartitionableDevices), partitionableDevicesTests)
+
+	framework.Context("kubelet", feature.DynamicResourceAllocation, f.WithFeatureGate(features.GenericWorkload), f.WithFeatureGate(features.DRAWorkloadResourceClaims), f.WithLabel("KubeletMinVersion:1.36"), podGroupResourceClaimTests)
 
 	framework.Context("kubelet", feature.DynamicResourceAllocation, f.WithFeatureGate(features.DRADeviceTaints), func() {
 		nodes := drautils.NewNodes(f, 1, 1)

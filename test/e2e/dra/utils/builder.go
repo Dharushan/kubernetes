@@ -34,9 +34,11 @@ import (
 	resourcealphaapi "k8s.io/api/resource/v1alpha3"
 	resourcev1beta1 "k8s.io/api/resource/v1beta1"
 	resourcev1beta2 "k8s.io/api/resource/v1beta2"
+	schedulingv1alpha2 "k8s.io/api/scheduling/v1alpha2"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/sets"
 	cgoresource "k8s.io/client-go/kubernetes/typed/resource/v1"
 	draclient "k8s.io/dynamic-resource-allocation/client"
 	"k8s.io/dynamic-resource-allocation/resourceslice"
@@ -496,6 +498,8 @@ func (b *Builder) ClientV1(tCtx ktesting.TContext) cgoresource.ResourceV1Interfa
 func (b *Builder) tearDown(tCtx ktesting.TContext) {
 	client := b.ClientV1(tCtx)
 
+	podGroupsToDelete := sets.New[string]()
+
 	// Before we allow the namespace and all objects in it do be deleted by
 	// the framework, we must ensure that test pods and the claims that
 	// they use are deleted. Otherwise the driver might get deleted first,
@@ -517,10 +521,32 @@ func (b *Builder) tearDown(tCtx ktesting.TContext) {
 		if !apierrors.IsNotFound(err) {
 			tCtx.ExpectNoError(err, "delete pod")
 		}
+
+		if pod.Spec.SchedulingGroup != nil && pod.Spec.SchedulingGroup.PodGroupName != nil {
+			podGroupsToDelete.Insert(*pod.Spec.SchedulingGroup.PodGroupName)
+		}
 	}
 	tCtx.Eventually(func(tCtx ktesting.TContext) ([]v1.Pod, error) {
 		return b.listTestPods(tCtx)
 	}).WithTimeout(time.Minute).Should(gomega.BeEmpty(), "remaining pods despite deletion")
+
+	for podGroupName := range podGroupsToDelete {
+		err := tCtx.Client().SchedulingV1alpha2().PodGroups(b.namespace).Delete(tCtx, podGroupName, metav1.DeleteOptions{})
+		if !apierrors.IsNotFound(err) {
+			tCtx.ExpectNoError(err, "delete PodGroup")
+		}
+	}
+	tCtx.Eventually(func(tCtx ktesting.TContext) ([]schedulingv1alpha2.PodGroup, error) {
+		podGroups, err := tCtx.Client().SchedulingV1alpha2().PodGroups(b.namespace).List(tCtx, metav1.ListOptions{})
+		if apierrors.IsNotFound(err) {
+			// API is disabled
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return podGroups.Items, nil
+	}).WithTimeout(time.Minute).Should(gomega.BeEmpty(), "remaining PodGroups despite deletion")
 
 	claims, err := b.ClientV1(tCtx).ResourceClaims(b.namespace).List(tCtx, metav1.ListOptions{})
 	tCtx.ExpectNoError(err, "get resource claims")
