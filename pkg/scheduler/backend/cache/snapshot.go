@@ -22,8 +22,10 @@ import (
 	v1 "k8s.io/api/core/v1"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/klog/v2"
 	fwk "k8s.io/kube-scheduler/framework"
+	"k8s.io/kubernetes/pkg/features"
 	"k8s.io/kubernetes/pkg/scheduler/framework"
 )
 
@@ -42,10 +44,11 @@ type Snapshot struct {
 	// usedPVCSet contains a set of PVC names that have one or more scheduled pods using them,
 	// keyed in the format "namespace/name".
 	usedPVCSet sets.Set[string]
-	generation int64
 	// assumedPods maps a pod key to an assumed pod object during a single pod group scheduling cycle.
 	// This map should be emptied before the next cycle starts.
-	assumedPods map[string]*v1.Pod
+	assumedPods    map[string]*v1.Pod
+	podGroupStates map[PodGroupKey]*podGroupStateSnapshot
+	generation     int64
 }
 
 var _ fwk.SharedLister = &Snapshot{}
@@ -53,9 +56,10 @@ var _ fwk.SharedLister = &Snapshot{}
 // NewEmptySnapshot initializes a Snapshot struct and returns it.
 func NewEmptySnapshot() *Snapshot {
 	return &Snapshot{
-		nodeInfoMap: make(map[string]*framework.NodeInfo),
-		usedPVCSet:  sets.New[string](),
-		assumedPods: make(map[string]*v1.Pod),
+		nodeInfoMap:    make(map[string]*framework.NodeInfo),
+		usedPVCSet:     sets.New[string](),
+		assumedPods:    make(map[string]*v1.Pod),
+		podGroupStates: make(map[PodGroupKey]*podGroupStateSnapshot),
 	}
 }
 
@@ -171,6 +175,20 @@ func (s *Snapshot) StorageInfos() fwk.StorageInfoLister {
 	return s
 }
 
+// PodGroupStateInfos returns a PodGroupStateLister.
+func (s *Snapshot) PodGroupStateInfos() fwk.PodGroupStateLister {
+	return s
+}
+
+// GetPodGroupState returns this snapshot's podgroup state for the given podgroup.
+func (s *Snapshot) GetPodGroupState(namespace string, workloadRef *v1.WorkloadReference) (fwk.PodGroupState, error) {
+	state, ok := s.podGroupStates[NewPodGroupKey(namespace, workloadRef)]
+	if !ok {
+		return nil, fmt.Errorf("pod group state not found for workload %s/%s", namespace, workloadRef.Name)
+	}
+	return state, nil
+}
+
 // NumNodes returns the number of nodes in the snapshot.
 func (s *Snapshot) NumNodes() int {
 	return len(s.nodeInfoList)
@@ -225,6 +243,13 @@ func (s *Snapshot) AssumePod(podInfo *framework.PodInfo) error {
 	nodeInfo.AddPodInfo(podInfo)
 	nodeInfo.Generation = oldGeneration
 	s.assumedPods[key] = pod
+	// Update the pod group state in the snapshot if the pod belongs to a pod group.
+	if utilfeature.DefaultFeatureGate.Enabled(features.GenericWorkload) && pod.Spec.WorkloadRef != nil {
+		pgKey := NewPodGroupKey(pod.Namespace, pod.Spec.WorkloadRef)
+		if pgs, ok := s.podGroupStates[pgKey]; ok {
+			pgs.assumePod(pod.UID)
+		}
+	}
 	return nil
 }
 
@@ -240,6 +265,13 @@ func (s *Snapshot) ForgetPod(logger klog.Logger, pod *v1.Pod) error {
 		return fmt.Errorf("assumed pod %q not found in the snapshot", key)
 	}
 	delete(s.assumedPods, key)
+	// Update the pod group state in the snapshot if the pod belongs to a pod group.
+	if utilfeature.DefaultFeatureGate.Enabled(features.GenericWorkload) && assumedPod.Spec.WorkloadRef != nil {
+		pgKey := NewPodGroupKey(assumedPod.Namespace, assumedPod.Spec.WorkloadRef)
+		if pgs, ok := s.podGroupStates[pgKey]; ok {
+			pgs.forgetPod(assumedPod.UID)
+		}
+	}
 	nodeName := assumedPod.Spec.NodeName
 	if nodeInfo, ok := s.nodeInfoMap[nodeName]; ok {
 		// Calling RemovePod increases the Generation number of the nodeInfo.
