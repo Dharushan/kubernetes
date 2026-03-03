@@ -175,11 +175,12 @@ func (s *Snapshot) StorageInfos() fwk.StorageInfoLister {
 	return s
 }
 
-// PodGroupStatesInfos returns a PodGroupStateLister.
-func (s *Snapshot) PodGroupStatesInfos() fwk.PodGroupStateLister {
+// PodGroupStateInfos returns a PodGroupStateLister.
+func (s *Snapshot) PodGroupStateInfos() fwk.PodGroupStateLister {
 	return s
 }
 
+// GetPodGroupState returns this snapshot's podgroup state for the given podgroup.
 func (s *Snapshot) GetPodGroupState(namespace string, workloadRef *v1.WorkloadReference) (fwk.PodGroupState, error) {
 	state, ok := s.podGroupStates[NewPodGroupKey(namespace, workloadRef)]
 	if !ok {

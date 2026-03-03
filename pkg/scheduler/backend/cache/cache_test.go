@@ -863,7 +863,7 @@ func Test_UpdatePodInGroup(t *testing.T) {
 			cache := newCache(context.Background(), time.Second, nil)
 			cache.genericWorkloadEnabled = tt.genericWorkloadEnabled
 
-			cache.addPodInGroup(tt.oldPod)
+			cache.AddPodInGroup(tt.oldPod)
 			if tt.isAssumedPod {
 				if err := cache.AssumePod(logger, tt.oldPod); err != nil {
 					t.Fatalf("Assume Pod failed: %v", err)

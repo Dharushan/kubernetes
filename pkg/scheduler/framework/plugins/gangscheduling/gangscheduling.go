@@ -212,7 +212,7 @@ func (pl *GangScheduling) Permit(ctx context.Context, state fwk.CycleState, pod 
 func (pl *GangScheduling) getPodGroupState(state fwk.CycleState, namespace string, workloadRef *v1.WorkloadReference) (fwk.PodGroupState, error) {
 	if state != nil {
 		if _, err := state.Read(schedframework.PermitPodGroupModeKey); err == nil {
-			return pl.handle.SnapshotSharedLister().PodGroupStatesInfos().GetPodGroupState(namespace, workloadRef)
+			return pl.handle.SnapshotSharedLister().PodGroupStateInfos().GetPodGroupState(namespace, workloadRef)
 		}
 	}
 	return pl.handle.PodGroupManager().GetPodGroupState(namespace, workloadRef)

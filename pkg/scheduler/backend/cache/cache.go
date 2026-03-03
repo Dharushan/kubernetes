@@ -292,6 +292,10 @@ func (cache *cacheImpl) UpdateSnapshot(logger klog.Logger, nodeSnapshot *Snapsho
 	return nil
 }
 
+// updatePodGroupStateSnapshot updates the pod group state portion of the given snapshot.
+// It assumes that the cache lock is already held.
+// It removes entries that no longer exist in the live cache
+// and clones entries whose generation has advanced since the last snapshot.
 func (cache *cacheImpl) updatePodGroupStateSnapshot(snapshot *Snapshot) {
 	// Remove podgroup states from snapshot that no longer exist in cache.
 	for key := range snapshot.podGroupStates {
@@ -445,9 +449,14 @@ func (cache *cacheImpl) addPod(logger klog.Logger, pod *v1.Pod, assumePod bool) 
 	cache.podStates[key] = ps
 	if assumePod {
 		cache.assumedPods.Insert(key)
-		cache.assumePodInGroup(pod)
-	} else {
-		cache.addPodInGroup(pod)
+	}
+
+	if cache.genericWorkloadEnabled && pod.Spec.WorkloadRef != nil {
+		if assumePod {
+			cache.assumePodInGroup(pod)
+		} else {
+			cache.addPodInGroup(pod)
+		}
 	}
 	return nil
 }
@@ -487,10 +496,12 @@ func (cache *cacheImpl) removePod(logger klog.Logger, pod *v1.Pod, forgetPod boo
 	delete(cache.podStates, key)
 	delete(cache.assumedPods, key)
 
-	if forgetPod {
-		cache.forgetPodInGroup(pod)
-	} else {
-		cache.removePodFromGroup(pod)
+	if cache.genericWorkloadEnabled && pod.Spec.WorkloadRef != nil {
+		if forgetPod {
+			cache.forgetPodInGroup(pod)
+		} else {
+			cache.removePodFromGroup(pod)
+		}
 	}
 
 	return nil
@@ -745,32 +756,42 @@ func (cache *cacheImpl) updateMetrics() {
 	metrics.CacheSize.WithLabelValues("nodes").Set(float64(len(cache.nodes)))
 }
 
+// AddPodInGroup registers the pod to its podgroup state in the cache.
 func (cache *cacheImpl) AddPodInGroup(pod *v1.Pod) {
+	if !cache.genericWorkloadEnabled || pod.Spec.WorkloadRef == nil {
+		return
+	}
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 
 	cache.addPodInGroup(pod)
 }
 
+// UpdatePodInGroup updates a pod's entry inside its podgroup state in the cache.
 func (cache *cacheImpl) UpdatePodInGroup(logger klog.Logger, oldPod, newPod *v1.Pod) {
+	if !cache.genericWorkloadEnabled || newPod.Spec.WorkloadRef == nil {
+		return
+	}
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 
 	cache.updatePodInGroup(logger, oldPod, newPod)
 }
 
+// RemovePodFromGroup removes the pod from its podgroup state in the cache.
 func (cache *cacheImpl) RemovePodFromGroup(pod *v1.Pod) {
+	if !cache.genericWorkloadEnabled || pod.Spec.WorkloadRef == nil {
+		return
+	}
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 
 	cache.removePodFromGroup(pod)
 }
 
+// addPodInGroup adds the pod to its podgroup state, creating the group entry if it doesn't exist yet.
+// Assumes that the cache lock is already held.
 func (cache *cacheImpl) addPodInGroup(pod *v1.Pod) {
-	if !cache.genericWorkloadEnabled || pod.Spec.WorkloadRef == nil {
-		return
-	}
-
 	key := NewPodGroupKey(pod.Namespace, pod.Spec.WorkloadRef)
 	podGroupState, exists := cache.podGroupStates[key]
 	if !exists {
@@ -781,11 +802,9 @@ func (cache *cacheImpl) addPodInGroup(pod *v1.Pod) {
 	podGroupState.addPod(pod)
 }
 
+// updatePodInGroup updates the pod entry inside its podgroup state.
+// Assumes that the cache lock is already held.
 func (cache *cacheImpl) updatePodInGroup(logger klog.Logger, oldPod, newPod *v1.Pod) {
-	if !cache.genericWorkloadEnabled || newPod.Spec.WorkloadRef == nil {
-		return
-	}
-
 	key := NewPodGroupKey(newPod.Namespace, newPod.Spec.WorkloadRef)
 	podGroupState, exists := cache.podGroupStates[key]
 	if !exists {
@@ -797,11 +816,9 @@ func (cache *cacheImpl) updatePodInGroup(logger klog.Logger, oldPod, newPod *v1.
 	podGroupState.updatePod(oldPod, newPod)
 }
 
+// removePodFromGroup removes the pod from its podgroup state, deleting the group entry when empty.
+// Assumes that the cache lock is already held.
 func (cache *cacheImpl) removePodFromGroup(pod *v1.Pod) {
-	if !cache.genericWorkloadEnabled || pod.Spec.WorkloadRef == nil {
-		return
-	}
-
 	key := NewPodGroupKey(pod.Namespace, pod.Spec.WorkloadRef)
 	podGroupState, exists := cache.podGroupStates[key]
 	if !exists {
@@ -813,28 +830,25 @@ func (cache *cacheImpl) removePodFromGroup(pod *v1.Pod) {
 	}
 }
 
+// assumePodInGroup marks the pod as assumed in its podgroup state.
+// Assumes that the cache lock is already held.
 func (cache *cacheImpl) assumePodInGroup(pod *v1.Pod) {
-	if !cache.genericWorkloadEnabled || pod.Spec.WorkloadRef == nil {
-		return
-	}
-
 	key := NewPodGroupKey(pod.Namespace, pod.Spec.WorkloadRef)
 	if pgs, exists := cache.podGroupStates[key]; exists {
 		pgs.AssumePod(pod.UID)
 	}
 }
 
+// forgetPodInGroup moves the pod back from assumed to unscheduled in its podgroup state.
+// Assumes that the cache lock is already held.
 func (cache *cacheImpl) forgetPodInGroup(pod *v1.Pod) {
-	if !cache.genericWorkloadEnabled || pod.Spec.WorkloadRef == nil {
-		return
-	}
-
 	key := NewPodGroupKey(pod.Namespace, pod.Spec.WorkloadRef)
 	if pgs, exists := cache.podGroupStates[key]; exists {
 		pgs.ForgetPod(pod.UID)
 	}
 }
 
+// GetPodGroupState returns the live podgroup state for the podgroup.
 func (cache *cacheImpl) GetPodGroupState(namespace string, workloadRef *v1.WorkloadReference) (fwk.PodGroupState, error) {
 	cache.mu.RLock()
 	defer cache.mu.RUnlock()

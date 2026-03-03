@@ -26,7 +26,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/klog/v2"
-	fwk "k8s.io/kube-scheduler/framework"
 	"k8s.io/utils/ptr"
 )
 
@@ -226,8 +225,6 @@ func (pgs *podGroupState) ForgetPod(podUID types.UID) {
 	pgs.assumedPods.Delete(podUID)
 }
 
-var _ fwk.PodGroupState = &podGroupStateSnapshot{}
-
 // podGroupStateSnapshot is an immutable, point-in-time copy of a podGroupState.
 type podGroupStateSnapshot struct {
 	generation         int64
@@ -263,18 +260,16 @@ func (s *podGroupStateSnapshot) AssignedPods() sets.Set[types.UID] {
 	return s.assignedPods
 }
 
-// TODO: look into it.
 // SchedulingTimeout returns the remaining time until the pod group scheduling times out.
-// Unlike the live podGroupState, this does not create a new deadline.
+// A new deadline is created if one doesn't exist, or if the previous one has expired.
 func (s *podGroupStateSnapshot) SchedulingTimeout() time.Duration {
-	if s.schedulingDeadline == nil {
-		return DefaultSchedulingTimeoutDuration
+	now := time.Now()
+	// A new deadline is set if one doesn't exist, or if the old one has passed.
+	// This allows a new attempt to form a gang after a previous attempt timed out.
+	if s.schedulingDeadline == nil || s.schedulingDeadline.Before(now) {
+		s.schedulingDeadline = ptr.To(now.Add(DefaultSchedulingTimeoutDuration))
 	}
-	remaining := time.Until(*s.schedulingDeadline)
-	if remaining < 0 {
-		return 0
-	}
-	return remaining
+	return s.schedulingDeadline.Sub(now)
 }
 
 // AssumePod marks a pod as having reached the Reserve stage.

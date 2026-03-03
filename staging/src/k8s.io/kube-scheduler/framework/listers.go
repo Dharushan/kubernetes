@@ -50,11 +50,13 @@ type StorageInfoLister interface {
 type SharedLister interface {
 	NodeInfos() NodeInfoLister
 	StorageInfos() StorageInfoLister
-	PodGroupStatesInfos() PodGroupStateLister
+	PodGroupStateInfos() PodGroupStateLister
 }
 
+// PodGroupStateLister provides read access to pod group states from the scheduler snapshot.
+// The returned states reflect a point-in-time, immutable view captured at the start of the scheduling cycle.
 type PodGroupStateLister interface {
-	// GetPodGroupState returns the PodGroupState of the given workload.
+	// GetPodGroupState returns the PodGroupState of the given podgroup from the scheduler's snapshot.
 	GetPodGroupState(namespace string, workloadRef *v1.WorkloadReference) (PodGroupState, error)
 }
 
@@ -152,8 +154,9 @@ type CSIManager interface {
 	CSINodes() CSINodeLister
 }
 
-// PodGroupManager provides an interface for accessing the state of pod groups.
+// PodGroupManager provides an interface for runtime information about pod groups from scheduler's cache.
 type PodGroupManager interface {
+	// GetPodGroupState returns the runtime PodGroupState of the given podgroup.
 	GetPodGroupState(namespace string, workloadRef *v1.WorkloadReference) (PodGroupState, error)
 }
 

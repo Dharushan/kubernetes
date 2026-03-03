@@ -76,7 +76,7 @@ func (c *shareListerContract) StorageInfos() fwk.StorageInfoLister {
 	return nil
 }
 
-func (c *shareListerContract) PodGroupStatesInfos() fwk.PodGroupStateLister {
+func (c *shareListerContract) PodGroupStateInfos() fwk.PodGroupStateLister {
 	return nil
 }
 
