@@ -55,6 +55,7 @@ const (
 	scoreWithNormalizePlugin2         = "score-with-normalize-plugin-2"
 	scorePlugin1                      = "score-plugin-1"
 	scorePlugin2                      = "score-plugin-2"
+	placementScorePlugin1             = "placement-score-plugin-1"
 	pluginNotImplementingScore        = "plugin-not-implementing-score"
 	preFilterPluginName               = "prefilter-plugin"
 	preFilterWithExtensionsPluginName = "prefilter-with-extensions-plugin"
@@ -123,6 +124,12 @@ func newScorePlugin2(_ context.Context, injArgs runtime.Object, f fwk.Handle) (f
 		return nil, err
 	}
 	return &TestScorePlugin{scorePlugin2, inj}, nil
+}
+
+func newPlacementScorePluginFactory(name string) func(context.Context, runtime.Object, fwk.Handle) (fwk.Plugin, error) {
+	return func(context.Context, runtime.Object, fwk.Handle) (fwk.Plugin, error) {
+		return &testPlacementScorePlugin{name: name}, nil
+	}
 }
 
 func newPluginNotImplementingScore(_ context.Context, _ runtime.Object, _ fwk.Handle) (fwk.Plugin, error) {
@@ -427,6 +434,7 @@ var registry = func() Registry {
 	r.Register(queueSortPlugin, newQueueSortPlugin)
 	r.Register(bindPlugin, newBindPlugin)
 	r.Register(testCloseErrorPlugin, newTestCloseErrorPlugin)
+	r.Register(placementScorePlugin1, newPlacementScorePluginFactory(placementScorePlugin1))
 	return r
 }()
 
@@ -590,8 +598,10 @@ func TestNewFrameworkErrors(t *testing.T) {
 }
 
 func TestNewFrameworkMultiPointExpansion(t *testing.T) {
-	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.GenericWorkload, true)
-	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.TopologyAwareWorkloadScheduling, true)
+	featuregatetesting.SetFeatureGatesDuringTest(t, utilfeature.DefaultFeatureGate, featuregatetesting.FeatureOverrides{
+		features.GenericWorkload:                 true,
+		features.TopologyAwareWorkloadScheduling: true,
+	})
 
 	tests := []struct {
 		name        string
@@ -666,6 +676,7 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 					Enabled: []config.Plugin{
 						{Name: testPlugin},
 						{Name: scorePlugin1},
+						{Name: placementScorePlugin1},
 					},
 				},
 			},
@@ -682,12 +693,15 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 					{Name: testPlugin, Weight: 1},
 					{Name: scorePlugin1, Weight: 1},
 				}},
-				Reserve:        config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Permit:         config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PreBind:        config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Bind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PostBind:       config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin, Weight: 1}}},
+				Reserve:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Permit:   config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PreBind:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Bind:     config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PostBind: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementScore: config.PluginSet{Enabled: []config.Plugin{
+					{Name: testPlugin, Weight: 1},
+					{Name: placementScorePlugin1, Weight: 1},
+				}},
 			},
 		},
 		{
@@ -850,6 +864,7 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 						{Name: queueSortPlugin},
 						{Name: bindPlugin},
 						{Name: scorePlugin1},
+						{Name: placementScorePlugin1},
 					},
 					Disabled: []config.Plugin{
 						{Name: "*"},
@@ -865,6 +880,9 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 					{Name: scorePlugin1, Weight: 1},
 				}},
 				Bind: config.PluginSet{Enabled: []config.Plugin{{Name: bindPlugin}}},
+				PlacementScore: config.PluginSet{Enabled: []config.Plugin{
+					{Name: placementScorePlugin1, Weight: 1},
+				}},
 			},
 		},
 		{
@@ -911,6 +929,7 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 					Enabled: []config.Plugin{
 						{Name: testPlugin},
 						{Name: scorePlugin1},
+						{Name: placementScorePlugin1},
 					},
 				},
 				Score: config.PluginSet{
@@ -918,6 +937,12 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 						{Name: scorePlugin1, Weight: 5},
 						{Name: scorePlugin2, Weight: 5},
 						{Name: testPlugin, Weight: 3},
+					},
+				},
+				PlacementScore: config.PluginSet{
+					Enabled: []config.Plugin{
+						{Name: testPlugin, Weight: 2},
+						{Name: placementScorePlugin1, Weight: 6},
 					},
 				},
 			},
@@ -935,12 +960,15 @@ func TestNewFrameworkMultiPointExpansion(t *testing.T) {
 					{Name: testPlugin, Weight: 3},
 					{Name: scorePlugin2, Weight: 5},
 				}},
-				Reserve:        config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Permit:         config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PreBind:        config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				Bind:           config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PostBind:       config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
-				PlacementScore: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin, Weight: 1}}},
+				Reserve:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Permit:   config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PreBind:  config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				Bind:     config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PostBind: config.PluginSet{Enabled: []config.Plugin{{Name: testPlugin}}},
+				PlacementScore: config.PluginSet{Enabled: []config.Plugin{
+					{Name: testPlugin, Weight: 2},
+					{Name: placementScorePlugin1, Weight: 6},
+				}},
 			},
 		},
 	}
@@ -4062,8 +4090,10 @@ func (pl *testPlacementScorePlugin) NormalizePlacementScore(ctx context.Context,
 }
 
 func TestRunPlacementScorePlugins(t *testing.T) {
-	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.GenericWorkload, true)
-	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.TopologyAwareWorkloadScheduling, true)
+	featuregatetesting.SetFeatureGatesDuringTest(t, utilfeature.DefaultFeatureGate, featuregatetesting.FeatureOverrides{
+		features.GenericWorkload:                 true,
+		features.TopologyAwareWorkloadScheduling: true,
+	})
 
 	// 3 placements, the content doesn't matter as they're not used in the test
 	placements := []*fwk.PlacementInfo{{}, {}, {}}
