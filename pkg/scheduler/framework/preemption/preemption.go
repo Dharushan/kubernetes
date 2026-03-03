@@ -50,9 +50,6 @@ type Interface interface {
 	// PodEligibleToPreemptOthers returns one bool and one string. The bool indicates whether this pod should be considered for
 	// preempting other pods or not. The string includes the reason if this pod isn't eligible.
 	PodEligibleToPreemptOthers(ctx context.Context, pod *v1.Pod, nominatedNodeStatus *fwk.Status) (bool, string)
-	// PodGroupEligibleToPreemptOthers returns one bool and one string. The bool indicates whether this pod group should be considered for
-	// preempting other pods or not. The string includes the reason if this pod group isn't eligible.
-	PodGroupEligibleToPreemptOthers(ctx context.Context, podGroupInfo *framework.PodGroupInfo) (bool, string)
 	// SelectVictimsOnDomain finds minimum set of pods on the given domain that should be preempted in order to make enough room
 	// for "pods" from preemptor to be scheduled.
 	// Note that both `preemptor` (with its state) and `nodeInfo` are deep copied.
@@ -71,7 +68,6 @@ type Evaluator struct {
 
 	enableAsyncPreemption         bool
 	enableWorkloadAwarePreemption bool
-	podGroupIndex                 map[util.PodGroupKey][]fwk.PodInfo
 
 	*Executor
 	Interface
@@ -140,12 +136,6 @@ func buildPodGroupIndex(allNodes []fwk.NodeInfo) map[util.PodGroupKey][]fwk.PodI
 func (ev *Evaluator) Preempt(ctx context.Context, state fwk.CycleState, pod *v1.Pod, m fwk.NodeToStatusReader) (*fwk.PostFilterResult, *fwk.Status) {
 	logger := klog.FromContext(ctx)
 
-	preemptor := NewPodPreemptor(pod, state)
-
-	if !preemptor.IsEligibleToPreemptOthers() {
-		return nil, fwk.NewStatus(fwk.UnschedulableAndUnresolvable, "Preemptor couldn't preempt other victims because of preemptionPolicy: never")
-	}
-
 	// 0) Fetch the latest version of <pod>.
 	// It's safe to directly fetch pod here. Because the informer cache has already been
 	// initialized when creating the Scheduler obj.
@@ -157,7 +147,7 @@ func (ev *Evaluator) Preempt(ctx context.Context, state fwk.CycleState, pod *v1.
 		return nil, fwk.AsStatus(err)
 	}
 
-	// 1) Ensure that pod related to the preemptor is eligible to preempt other pods.
+	// 1) Ensure the preemptor is eligible to preempt other pods.
 	nominatedNodeStatus := m.Get(pod.Status.NominatedNodeName)
 	if ok, msg := ev.PodEligibleToPreemptOthers(ctx, pod, nominatedNodeStatus); !ok {
 		logger.V(5).Info("Pod is not eligible for preemption", "pod", klog.KObj(pod), "reason", msg)
@@ -169,28 +159,17 @@ func (ev *Evaluator) Preempt(ctx context.Context, state fwk.CycleState, pod *v1.
 	if err != nil {
 		return nil, fwk.AsStatus(err)
 	}
-	var (
-		candidates      []Candidate
-		nodeToStatusMap *framework.NodeToStatus
-	)
-	if len(allNodes) == 0 {
-		return nil, fwk.AsStatus(errors.New("no nodes available"))
-	}
-	if ev.enableWorkloadAwarePreemption {
-		ev.podGroupIndex = buildPodGroupIndex(allNodes)
-		candidates, nodeToStatusMap, err = ev.findCandidatesForWorkloadAwarePreemption(ctx, preemptor, allNodes)
-	} else {
-		candidates, nodeToStatusMap, err = ev.findCandidatesForPodPreemption(ctx, preemptor, m)
-	}
+
+	candidates, nodeToStatusMap, err := ev.findCandidates(ctx, state, allNodes, pod, m)
 	if err != nil && len(candidates) == 0 {
 		return nil, fwk.AsStatus(err)
 	}
 
 	// Return a FitError only when there are no candidates that fit the pod.
 	if len(candidates) == 0 {
-		logger.V(2).Info("No preemption candidate is found; preemption is not helpful for scheduling", "pod", klog.KObj(preemptor))
+		logger.V(2).Info("No preemption candidate is found; preemption is not helpful for scheduling", "pod", klog.KObj(pod))
 		fitError := &framework.FitError{
-			Pod:         preemptor.GetRepresentativePod(), //TODO: adjust FitError to work with preemptor once workload scheduling cycle is implemented.
+			Pod:         pod,
 			NumAllNodes: len(allNodes),
 			Diagnosis: framework.Diagnosis{
 				NodeToStatus: nodeToStatusMap,
@@ -199,11 +178,11 @@ func (ev *Evaluator) Preempt(ctx context.Context, state fwk.CycleState, pod *v1.
 		}
 		fitError.Diagnosis.NodeToStatus.SetAbsentNodesStatus(fwk.NewStatus(fwk.UnschedulableAndUnresolvable, "Preemption is not helpful for scheduling"))
 		// Specify nominatedNodeName to clear the pod's nominatedNodeName status, if applicable.
-		return framework.NewPostFilterResult("", []*v1.Pod{}), fwk.NewStatus(fwk.Unschedulable, fitError.Error())
+		return framework.NewPostFilterResult("", nil), fwk.NewStatus(fwk.Unschedulable, fitError.Error())
 	}
 
 	// 3) Interact with registered Extenders to filter out some candidates if needed.
-	candidates, status := ev.callExtenders(logger, preemptor, candidates)
+	candidates, status := ev.callExtenders(logger, pod, candidates)
 	if !status.IsSuccess() {
 		return nil, status
 	}
@@ -214,143 +193,34 @@ func (ev *Evaluator) Preempt(ctx context.Context, state fwk.CycleState, pod *v1.
 		return nil, fwk.NewStatus(fwk.Unschedulable, "no candidate node for preemption")
 	}
 
-	logger.V(2).Info("the best candidate for the preemption is determined", "domain", bestCandidate.Name(), "preemptor", klog.KObj(preemptor))
+	logger.V(2).Info("the target node for the preemption is determined", "node", bestCandidate.Name(), "pod", klog.KObj(pod))
 
 	// 5) Perform preparation work before nominating the selected candidate.
 	if ev.enableAsyncPreemption {
-		ev.prepareCandidateAsync(bestCandidate, preemptor, ev.PluginName)
+		ev.prepareCandidateAsync(bestCandidate, pod, ev.PluginName)
 	} else {
-		if status := ev.prepareCandidate(ctx, bestCandidate, preemptor, ev.PluginName); !status.IsSuccess() {
+		if status := ev.prepareCandidate(ctx, bestCandidate, pod, ev.PluginName); !status.IsSuccess() {
 			return nil, status
 		}
 	}
 
 	return framework.NewPostFilterResult(bestCandidate.Name(), bestCandidate.Victims().Pods), fwk.NewStatus(fwk.Success)
-
-}
-
-// PreemptPodGroup returns a PodGroupPostFilterResult carrying suggested domain name with corresponding node names, along with a Status.
-// The semantics of returned <PodGroupPostFilterResult, Status> varies on different scenarios:
-//
-//   - <nil, Error>. This denotes it's a transient/rare error that may be self-healed in future cycles.
-//
-//   - <nil, Unschedulable>. This status is mostly as expected like the preemptor is waiting for the
-//     victims to be fully terminated.
-//
-//   - In both cases above, a nil PodGroupPostFilterResult is returned to keep the pod group's pod's nominatedNodeName unchanged.
-//
-//   - <non-nil PodGroupPostFilterResult, Unschedulable>. It indicates the pod group cannot be scheduled even with preemption.
-//
-//   - <non-nil PodGroupPostFilterResult, Success>. It's the regular happy path
-//     and the non-empty domain name (with nodes) will be applied to the preemptor pod group.
-func (ev *Evaluator) PreemptPodGroup(ctx context.Context, states []fwk.CycleState, podGroupInfo *framework.PodGroupInfo) (*fwk.PodGroupPostFilterResult, *fwk.Status) {
-	logger := klog.FromContext(ctx)
-
-	if !ev.enableWorkloadAwarePreemption {
-		return nil, fwk.NewStatus(fwk.UnschedulableAndUnresolvable, "Workload aware preemption is not enabled")
-	}
-
-	preemptor := NewPodGroupPreemptor(podGroupInfo, states)
-
-	//TODO: I think should be simillar like in Preempt for Pod, we should fetch the last version of the PodGroupInfo here.
-
-	if ok, msg := ev.PodGroupEligibleToPreemptOthers(ctx, podGroupInfo); !ok {
-		return nil, fwk.NewStatus(fwk.UnschedulableAndUnresolvable, msg)
-	}
-
-	// 2) Find all preemption candidates.
-	allNodes, err := ev.Handler.SnapshotSharedLister().NodeInfos().List()
-	if err != nil {
-		return nil, fwk.AsStatus(err)
-	}
-	if len(allNodes) == 0 {
-		return nil, fwk.AsStatus(errors.New("no nodes available"))
-	}
-	ev.podGroupIndex = buildPodGroupIndex(allNodes)
-	candidates, nodeToStatusMap, err := ev.findCandidatesForWorkloadAwarePreemption(ctx, preemptor, allNodes)
-	if err != nil && len(candidates) == 0 {
-		return nil, fwk.AsStatus(err)
-	}
-
-	// Return a FitError only when there are no candidates that fit the pod.
-	if len(candidates) == 0 {
-		logger.V(2).Info("No preemption candidate is found; preemption is not helpful for scheduling", "pod", klog.KObj(preemptor))
-		// TODO: Introduce a new type of FitError for PodGroup after v1alpha2 changes will be merged.
-		fitError := &framework.FitError{
-			Pod:         preemptor.GetRepresentativePod(),
-			NumAllNodes: len(allNodes),
-			Diagnosis: framework.Diagnosis{
-				NodeToStatus: nodeToStatusMap,
-				// Leave UnschedulablePlugins or PendingPlugins as nil as it won't be used on moving Pods.
-			},
-		}
-		fitError.Diagnosis.NodeToStatus.SetAbsentNodesStatus(fwk.NewStatus(fwk.UnschedulableAndUnresolvable, "Preemption is not helpful for scheduling"))
-		// Specify nominatedNodeName to clear the pod's nominatedNodeName status, if applicable.
-		return framework.NewPodGroupPostFilterResult("", []string{}, []*v1.Pod{}), fwk.NewStatus(fwk.Unschedulable, fitError.Error())
-	}
-
-	// 3) Interact with registered Extenders to filter out some candidates if needed.
-	candidates, status := ev.callExtenders(logger, preemptor, candidates)
-	if !status.IsSuccess() {
-		return nil, status
-	}
-
-	// 4) Find the best candidate.
-	bestCandidate := ev.SelectCandidate(ctx, candidates)
-	if bestCandidate == nil || len(bestCandidate.Name()) == 0 {
-		return nil, fwk.NewStatus(fwk.Unschedulable, "no candidate node for preemption")
-	}
-
-	logger.V(2).Info("the best candidate for the preemption is determined", "domain", bestCandidate.Name(), "preemptor", klog.KObj(preemptor))
-
-	// 5) Perform preparation work before nominating the selected candidate.
-	if ev.enableAsyncPreemption {
-		ev.prepareCandidateAsync(bestCandidate, preemptor, ev.PluginName)
-	} else {
-		if status := ev.prepareCandidate(ctx, bestCandidate, preemptor, ev.PluginName); !status.IsSuccess() {
-			return nil, status
-		}
-	}
-
-	nodeNames := make([]string, 0, len(allNodes))
-	for _, node := range allNodes {
-		nodeNames = append(nodeNames, node.Node().Name)
-	}
-
-	return framework.NewPodGroupPostFilterResult(bestCandidate.Name(), nodeNames, bestCandidate.Victims().Pods), fwk.NewStatus(fwk.Success)
-}
-	
-func (ev *Evaluator) findCandidatesForWorkloadAwarePreemption(ctx context.Context, preemptor Preemptor, allNodes []fwk.NodeInfo) ([]Candidate, *framework.NodeToStatus, error) {
-	pdbs, err := getPodDisruptionBudgets(ev.PdbLister)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	var domains []Domain
-	if preemptor.IsPodGroup() {
-		domains = append(domains, ev.newSingleDomainForAllNodes(preemptor, allNodes))
-	} else {
-		for _, node := range allNodes {
-			domains = append(domains, ev.newDomain(node.Node().Name, []fwk.NodeInfo{node}, ev.getAllPossibleVictims([]fwk.NodeInfo{node})))
-		}
-	}
-
-	offset, candidatesNum := ev.GetOffsetAndNumCandidates(int32(len(domains)))
-	return ev.DryRunPreemption(ctx, preemptor, domains, pdbs, offset, candidatesNum)
 }
 
 // FindCandidates calculates a slice of preemption candidates.
 // Each candidate is executable to make the given <pod> schedulable.
-func (ev *Evaluator) findCandidatesForPodPreemption(ctx context.Context, preemptor Preemptor, m fwk.NodeToStatusReader) ([]Candidate, *framework.NodeToStatus, error) {
+func (ev *Evaluator) findCandidates(ctx context.Context, state fwk.CycleState, allNodes []fwk.NodeInfo, pod *v1.Pod, m fwk.NodeToStatusReader) ([]Candidate, *framework.NodeToStatus, error) {
+	if len(allNodes) == 0 {
+		return nil, nil, errors.New("no nodes available")
+	}
 	logger := klog.FromContext(ctx)
-
+	// Get a list of nodes with failed predicates (Unschedulable) that may be satisfied by removing pods from the node.
 	potentialNodes, err := m.NodesForStatusCode(ev.Handler.SnapshotSharedLister().NodeInfos(), fwk.Unschedulable)
 	if err != nil {
 		return nil, nil, err
 	}
-
 	if len(potentialNodes) == 0 {
-		logger.V(3).Info("Preemption will not help schedule preemptor on any node", "preemptor", klog.KObj(preemptor))
+		logger.V(3).Info("Preemption will not help schedule pod on any node", "pod", klog.KObj(pod))
 		return nil, framework.NewDefaultNodeToStatus(), nil
 	}
 
@@ -359,28 +229,15 @@ func (ev *Evaluator) findCandidatesForPodPreemption(ctx context.Context, preempt
 		return nil, nil, err
 	}
 
-	var domains []Domain
-	for _, node := range potentialNodes {
-		victims := make([]PreemptionUnit, 0, len(node.GetPods()))
-		for _, pi := range node.GetPods() {
-			victims = append(victims, newPreemptionUnit([]fwk.PodInfo{pi}, corev1helpers.PodPriority(pi.GetPod()), []fwk.NodeInfo{node}))
-		}
-		domains = append(domains, ev.newDomain(node.Node().Name, []fwk.NodeInfo{node}, victims))
-	}
-
-	offset, candidatesNum := ev.GetOffsetAndNumCandidates(int32(len(domains)))
-	return ev.DryRunPreemption(ctx, preemptor, domains, pdbs, offset, candidatesNum)
+	offset, candidatesNum := ev.GetOffsetAndNumCandidates(int32(len(potentialNodes)))
+	return ev.DryRunPreemption(ctx, state, pod, potentialNodes, pdbs, offset, candidatesNum)
 }
 
 // callExtenders calls given <extenders> to select the list of feasible candidates.
 // We will only check <candidates> with extenders that support preemption.
 // Extenders which do not support preemption may later prevent preemptor from being scheduled on the nominated
 // node. In that case, scheduler will find a different host for the preemptor in subsequent scheduling cycles.
-func (ev *Evaluator) callExtenders(logger klog.Logger, preemptor Preemptor, candidates []Candidate) ([]Candidate, *fwk.Status) {
-	if !preemptor.SupportExtenders() {
-		return candidates, nil
-	}
-
+func (ev *Evaluator) callExtenders(logger klog.Logger, pod *v1.Pod, candidates []Candidate) ([]Candidate, *fwk.Status) {
 	extenders := ev.Handler.Extenders()
 	nodeLister := ev.Handler.SnapshotSharedLister().NodeInfos()
 	if len(extenders) == 0 {
@@ -394,7 +251,6 @@ func (ev *Evaluator) callExtenders(logger klog.Logger, preemptor Preemptor, cand
 		return candidates, nil
 	}
 	for _, extender := range extenders {
-		pod := preemptor.GetRepresentativePod()
 		if !extender.SupportsPreemption() || !extender.IsInterested(pod) {
 			continue
 		}
@@ -582,8 +438,18 @@ func pickOneNodeForPreemption(logger klog.Logger, nodesToVictims map[string]*ext
 // The number of candidates depends on the constraints defined in the plugin's args. In the returned list of
 // candidates, ones that do not violate PDB are preferred over ones that do.
 // NOTE: This method is exported for easier testing in default preemption.
-func (ev *Evaluator) DryRunPreemption(ctx context.Context, preemptor Preemptor, domains []Domain,
+func (ev *Evaluator) DryRunPreemption(ctx context.Context, state fwk.CycleState, pod *v1.Pod, potentialNodes []fwk.NodeInfo,
 	pdbs []*policy.PodDisruptionBudget, offset int32, candidatesNum int32) ([]Candidate, *framework.NodeToStatus, error) {
+
+	//Build pod group index if workload aware preemption is enabled
+	var podGroupIndex map[util.PodGroupKey][]fwk.PodInfo
+	if ev.enableWorkloadAwarePreemption {
+		allNodes, err := ev.Handler.SnapshotSharedLister().NodeInfos().List()
+		if err != nil {
+			return nil, nil, err
+		}
+		podGroupIndex = buildPodGroupIndex(allNodes)
+	}
 
 	fh := ev.Handler
 	nonViolatingCandidates := newCandidateList(candidatesNum)
@@ -591,18 +457,19 @@ func (ev *Evaluator) DryRunPreemption(ctx context.Context, preemptor Preemptor, 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	nodeStatuses := framework.NewDefaultNodeToStatus()
+	preemptor := NewPodPreemptor(pod, state)
 
 	logger := klog.FromContext(ctx)
-	logger.V(5).Info("Dry run the preemption", "domainsNumber", len(domains), "pdbsNumber", len(pdbs), "offset", offset, "candidatesNumber", candidatesNum)
+	logger.V(5).Info("Dry run the preemption", "potentialNodesNumber", len(potentialNodes), "pdbsNumber", len(pdbs), "offset", offset, "candidatesNumber", candidatesNum)
 
 	var statusesLock sync.Mutex
 	var errs []error
-	checkDomain := func(i int) {
-		domain := domains[(int(offset)+i)%len(domains)].Snapshot()
-		logger.V(5).Info("Check the potential domain for preemption", "domain", domain)
+	checkNode := func(i int) {
+		nodeInfoCopy := potentialNodes[(int(offset)+i)%len(potentialNodes)].Snapshot()
+		logger.V(5).Info("Check the potential node for preemption", "node", nodeInfoCopy.Node().Name)
 
-		preemptorSnapshot := preemptor.Snapshot()
-		pods, numPDBViolations, status := ev.SelectVictimsOnDomain(ctx, preemptorSnapshot, domain, pdbs)
+		domain := ev.newDomain(nodeInfoCopy.Node().Name, []fwk.NodeInfo{nodeInfoCopy}, ev.getAllPossibleVictims([]fwk.NodeInfo{nodeInfoCopy}, podGroupIndex))
+		pods, numPDBViolations, status := ev.SelectVictimsOnDomain(ctx, preemptor.Snapshot(), domain, pdbs)
 
 		if status.IsSuccess() && len(pods) != 0 {
 			victims := extenderv1.Victims{
@@ -611,7 +478,7 @@ func (ev *Evaluator) DryRunPreemption(ctx context.Context, preemptor Preemptor, 
 			}
 			c := &candidate{
 				victims: &victims,
-				name:    domain.GetName(),
+				name:    nodeInfoCopy.Node().Name,
 			}
 			if numPDBViolations == 0 {
 				nonViolatingCandidates.add(c)
@@ -625,30 +492,17 @@ func (ev *Evaluator) DryRunPreemption(ctx context.Context, preemptor Preemptor, 
 			return
 		}
 		if status.IsSuccess() && len(pods) == 0 {
-			status = fwk.AsStatus(fmt.Errorf("expected at least one victim pod on domain %q", domain.GetName()))
+			status = fwk.AsStatus(fmt.Errorf("expected at least one victim pod on node %q", nodeInfoCopy.Node().Name))		
 		}
 		statusesLock.Lock()
 		if status.Code() == fwk.Error {
 			errs = append(errs, status.AsError())
 		}
-		for _, node := range domain.Nodes() {
-			nodeStatuses.Set(node.Node().Name, status)
-		}
+		nodeStatuses.Set(nodeInfoCopy.Node().Name, status)
 		statusesLock.Unlock()
 	}
-	fh.Parallelizer().Until(ctx, len(domains), checkDomain, ev.PluginName)
+	fh.Parallelizer().Until(ctx, len(potentialNodes), checkNode, ev.PluginName)
 	return append(nonViolatingCandidates.get(), violatingCandidates.get()...), nodeStatuses, utilerrors.NewAggregate(errs)
-}
-
-func (ev *Evaluator) newSingleDomainForAllNodes(preemptor Preemptor, potentialNodes []fwk.NodeInfo) Domain {
-	podGroupName := preemptor.GetRepresentativePod().Spec.WorkloadRef.PodGroup
-	domainName := fmt.Sprintf("Cluster-Scope-%s", podGroupName)
-
-	return &domain{
-		nodes:              potentialNodes,
-		name:               domainName,
-		allPossibleVictims: ev.getAllPossibleVictims(potentialNodes),
-	}
 }
 
 func (ev *Evaluator) newDomain(name string, nodes []fwk.NodeInfo, victims []PreemptionUnit) Domain {
@@ -659,7 +513,7 @@ func (ev *Evaluator) newDomain(name string, nodes []fwk.NodeInfo, victims []Pree
 	}
 }
 
-func (ev *Evaluator) getAllPossibleVictims(nodes []fwk.NodeInfo) []PreemptionUnit {
+func (ev *Evaluator) getAllPossibleVictims(nodes []fwk.NodeInfo, podGroupIndex map[util.PodGroupKey][]fwk.PodInfo) []PreemptionUnit {
 	processedPodGroups := make(map[util.PodGroupKey]bool)
 	var allVictims []PreemptionUnit
 	nodeInfoLister := ev.Handler.SnapshotSharedLister().NodeInfos()
@@ -677,7 +531,7 @@ func (ev *Evaluator) getAllPossibleVictims(nodes []fwk.NodeInfo) []PreemptionUni
 				if processedPodGroups[key] {
 					continue
 				}
-				gangPods := ev.podGroupIndex[key]
+				gangPods := podGroupIndex[key]
 
 				if len(gangPods) > 0 {
 					// Collect NodeInfo for ALL pods in the gang

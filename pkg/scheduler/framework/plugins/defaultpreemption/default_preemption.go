@@ -309,7 +309,7 @@ func (pl *DefaultPreemption) SelectVictimsOnDomain(
 	}
 
 	var potentialVictims []preemption.PreemptionUnit
-	allPossiblyAffectedVictims := domain.GetAllPossibleVictims(pl.Evaluator.Handler.SnapshotSharedLister().NodeInfos())
+	allPossiblyAffectedVictims := domain.GetAllPossibleVictims()
 	for _, victim := range allPossiblyAffectedVictims {
 		if pl.isPreemptionAllowedForDomain(domain, victim, preemptor) {
 

@@ -270,20 +270,36 @@ func newPodGroupPreemptor(priority int32, members []*v1.Pod, preemptionPolicy *v
 	}
 }
 
+func checkPostFilterResult(t *testing.T, result *fwk.PostFilterResult, expectedNode string, expectedVictims sets.Set[string]) {
+	if expectedNode != result.NominatedNodeName {
+		t.Errorf("expected NodeName %q, got %q", expectedNode, result.NominatedNodeName)
+	}
+	if len(result.Victims) != len(expectedVictims) {
+		t.Errorf("expected %d victims, got %d", len(expectedVictims), len(result.Victims))
+	}
+	for _, victim := range result.Victims {
+		if !expectedVictims.Has(victim.Name) {
+			t.Errorf("pod %v is not expected to be a victim.", victim.Name)
+		}
+	}
+}
+
 func TestPostFilter(t *testing.T) {
 	onePodRes := map[v1.ResourceName]string{v1.ResourcePods: "1"}
 	nodeRes := map[v1.ResourceName]string{v1.ResourceCPU: "200m", v1.ResourceMemory: "400"}
 
 	tests := []struct {
-		name                  string
-		pod                   *v1.Pod
-		pods                  []*v1.Pod
-		pdbs                  []*policy.PodDisruptionBudget
-		nodes                 []*v1.Node
-		filteredNodesStatuses *framework.NodeToStatus
-		extender              fwk.Extender
-		wantResult            *fwk.PostFilterResult
-		wantStatus            *fwk.Status
+		name                    string
+		pod                     *v1.Pod
+		pods                    []*v1.Pod
+		pdbs                    []*policy.PodDisruptionBudget
+		nodes                   []*v1.Node
+		filteredNodesStatuses   *framework.NodeToStatus
+		extender                fwk.Extender
+		wantNilPostFilterResult bool
+		expectedVictims         sets.Set[string]
+		expectedNominatedNode   string
+		wantStatus              *fwk.Status
 	}{
 		{
 			name: "pod with higher priority can be made schedulable",
@@ -297,8 +313,9 @@ func TestPostFilter(t *testing.T) {
 			filteredNodesStatuses: framework.NewNodeToStatus(map[string]*fwk.Status{
 				"node1": fwk.NewStatus(fwk.Unschedulable),
 			}, fwk.NewStatus(fwk.UnschedulableAndUnresolvable)),
-			wantResult: framework.NewPostFilterResult("node1", []*v1.Pod{st.MakePod().Name("p1").UID("p1").Namespace(v1.NamespaceDefault).Node("node1").Obj()}),
-			wantStatus: fwk.NewStatus(fwk.Success),
+			expectedNominatedNode: "node1",
+			expectedVictims:       sets.New("p1"),
+			wantStatus:            fwk.NewStatus(fwk.Success),
 		},
 		{
 			name: "pod with tied priority is still unschedulable",
@@ -312,8 +329,9 @@ func TestPostFilter(t *testing.T) {
 			filteredNodesStatuses: framework.NewNodeToStatus(map[string]*fwk.Status{
 				"node1": fwk.NewStatus(fwk.Unschedulable),
 			}, fwk.NewStatus(fwk.UnschedulableAndUnresolvable)),
-			wantResult: framework.NewPostFilterResult("", []*v1.Pod{}),
-			wantStatus: fwk.NewStatus(fwk.Unschedulable, "preemption: 0/1 nodes are available: 1 No preemption victims found for incoming preemptor."),
+			expectedNominatedNode: "",
+			expectedVictims:       nil,
+			wantStatus:            fwk.NewStatus(fwk.Unschedulable, "preemption: 0/1 nodes are available: 1 No preemption victims found for incoming preemptor."),
 		},
 		{
 			name: "preemption should respect filteredNodesStatuses",
@@ -325,8 +343,9 @@ func TestPostFilter(t *testing.T) {
 			filteredNodesStatuses: framework.NewNodeToStatus(map[string]*fwk.Status{
 				"node1": fwk.NewStatus(fwk.UnschedulableAndUnresolvable),
 			}, fwk.NewStatus(fwk.UnschedulableAndUnresolvable)),
-			wantResult: framework.NewPostFilterResult("", []*v1.Pod{}),
-			wantStatus: fwk.NewStatus(fwk.Unschedulable, "preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling."),
+			expectedNominatedNode: "",
+			expectedVictims:       nil,
+			wantStatus:            fwk.NewStatus(fwk.Unschedulable, "preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling."),
 		},
 		{
 			name: "preemption should respect absent NodeToStatusReader entry meaning UnschedulableAndUnresolvable",
@@ -338,7 +357,8 @@ func TestPostFilter(t *testing.T) {
 				st.MakeNode().Name("node1").Capacity(onePodRes).Obj(),
 			},
 			filteredNodesStatuses: framework.NewDefaultNodeToStatus(),
-			wantResult:            framework.NewPostFilterResult("", []*v1.Pod{}),
+			expectedNominatedNode: "",
+			expectedVictims:       nil,
 			wantStatus:            fwk.NewStatus(fwk.Unschedulable, "preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling."),
 		},
 		{
@@ -356,8 +376,9 @@ func TestPostFilter(t *testing.T) {
 				"node1": fwk.NewStatus(fwk.Unschedulable),
 				"node2": fwk.NewStatus(fwk.Unschedulable),
 			}, fwk.NewStatus(fwk.UnschedulableAndUnresolvable)),
-			wantResult: framework.NewPostFilterResult("node2", []*v1.Pod{st.MakePod().Name("p2").UID("p2").Namespace(v1.NamespaceDefault).Priority(lowPriority).Node("node2").Obj()}),
-			wantStatus: fwk.NewStatus(fwk.Success),
+			expectedNominatedNode: "node2",
+			expectedVictims:       sets.New("p2"),
+			wantStatus:            fwk.NewStatus(fwk.Success),
 		},
 		{
 			name: "pod can be made schedulable on minHighestPriority node",
@@ -379,11 +400,9 @@ func TestPostFilter(t *testing.T) {
 				"node1": fwk.NewStatus(fwk.Unschedulable),
 				"node2": fwk.NewStatus(fwk.Unschedulable),
 			}, fwk.NewStatus(fwk.UnschedulableAndUnresolvable)),
-			wantResult: framework.NewPostFilterResult("node2",
-				[]*v1.Pod{
-					st.MakePod().Name("p3").UID("p3").Label(LabelKeyIsViolatingPDB, LabelValueViolatingPDB).Namespace(v1.NamespaceDefault).Priority(midPriority).Node("node2").Obj(),
-				}),
-			wantStatus: fwk.NewStatus(fwk.Success),
+			expectedNominatedNode: "node2",
+			expectedVictims:       sets.New("p3"),
+			wantStatus:            fwk.NewStatus(fwk.Success),
 		},
 		{
 			name: "preemption result filtered out by extenders",
@@ -404,10 +423,9 @@ func TestPostFilter(t *testing.T) {
 				ExtenderName: "FakeExtender1",
 				Predicates:   []tf.FitPredicate{tf.Node1PredicateExtender},
 			},
-			wantResult: framework.NewPostFilterResult("node1", []*v1.Pod{
-				st.MakePod().Name("p1").UID("p1").Namespace(v1.NamespaceDefault).Node("node1").Obj(),
-			}),
-			wantStatus: fwk.NewStatus(fwk.Success),
+			expectedNominatedNode: "node1",
+			expectedVictims:       sets.New("p1"),
+			wantStatus:            fwk.NewStatus(fwk.Success),
 		},
 		{
 			name: "no candidate nodes found, no enough resource after removing low priority pods",
@@ -424,8 +442,9 @@ func TestPostFilter(t *testing.T) {
 				"node1": fwk.NewStatus(fwk.Unschedulable),
 				"node2": fwk.NewStatus(fwk.Unschedulable),
 			}, fwk.NewStatus(fwk.UnschedulableAndUnresolvable)),
-			wantResult: framework.NewPostFilterResult("", []*v1.Pod{}),
-			wantStatus: fwk.NewStatus(fwk.Unschedulable, "preemption: 0/2 nodes are available: 2 Insufficient cpu."),
+			expectedNominatedNode: "",
+			expectedVictims:       nil,
+			wantStatus:            fwk.NewStatus(fwk.Unschedulable, "preemption: 0/2 nodes are available: 2 Insufficient cpu."),
 		},
 		{
 			name: "no candidate nodes found with mixed reasons, no lower priority pod and no enough CPU resource",
@@ -445,8 +464,9 @@ func TestPostFilter(t *testing.T) {
 				"node2": fwk.NewStatus(fwk.Unschedulable),
 				"node3": fwk.NewStatus(fwk.Unschedulable),
 			}, fwk.NewStatus(fwk.UnschedulableAndUnresolvable)),
-			wantResult: framework.NewPostFilterResult("", []*v1.Pod{}),
-			wantStatus: fwk.NewStatus(fwk.Unschedulable, "preemption: 0/3 nodes are available: 1 Insufficient cpu, 2 No preemption victims found for incoming preemptor."),
+			expectedNominatedNode: "",
+			expectedVictims:       nil,
+			wantStatus:            fwk.NewStatus(fwk.Unschedulable, "preemption: 0/3 nodes are available: 1 Insufficient cpu, 2 No preemption victims found for incoming preemptor."),
 		},
 		{
 			name: "no candidate nodes found with mixed reason, 2 UnschedulableAndUnresolvable nodes and 2 nodes don't have enough CPU resource",
@@ -466,8 +486,9 @@ func TestPostFilter(t *testing.T) {
 				"node2": fwk.NewStatus(fwk.Unschedulable),
 				"node4": fwk.NewStatus(fwk.UnschedulableAndUnresolvable),
 			}, fwk.NewStatus(fwk.UnschedulableAndUnresolvable)),
-			wantResult: framework.NewPostFilterResult("", []*v1.Pod{}),
-			wantStatus: fwk.NewStatus(fwk.Unschedulable, "preemption: 0/4 nodes are available: 2 Insufficient cpu, 2 Preemption is not helpful for scheduling."),
+			expectedNominatedNode: "",
+			expectedVictims:       nil,
+			wantStatus:            fwk.NewStatus(fwk.Unschedulable, "preemption: 0/4 nodes are available: 2 Insufficient cpu, 2 Preemption is not helpful for scheduling."),
 		},
 		{
 			name: "only one node but failed with TestPlugin",
@@ -480,8 +501,8 @@ func TestPostFilter(t *testing.T) {
 			filteredNodesStatuses: framework.NewNodeToStatus(map[string]*fwk.Status{
 				"node1": fwk.NewStatus(fwk.Unschedulable),
 			}, fwk.NewStatus(fwk.UnschedulableAndUnresolvable)),
-			wantResult: nil,
-			wantStatus: fwk.AsStatus(errors.New("preemption: running RemovePod on PreFilter plugin \"test-plugin\": failed to remove pod: p")),
+			wantNilPostFilterResult: true,
+			wantStatus:              fwk.AsStatus(errors.New("preemption: running RemovePod on PreFilter plugin \"test-plugin\": failed to remove pod: p")),
 		},
 		{
 			name: "one failed with TestPlugin and the other pass",
@@ -499,10 +520,9 @@ func TestPostFilter(t *testing.T) {
 				"node1": fwk.NewStatus(fwk.Unschedulable),
 				"node2": fwk.NewStatus(fwk.Unschedulable),
 			}, fwk.NewStatus(fwk.UnschedulableAndUnresolvable)),
-			wantResult: framework.NewPostFilterResult("node2", []*v1.Pod{
-				st.MakePod().Name("p2").UID("p2").Namespace(v1.NamespaceDefault).Node("node2").Req(mediumRes).Obj(),
-			}),
-			wantStatus: fwk.NewStatus(fwk.Success),
+			expectedNominatedNode: "node2",
+			expectedVictims:       sets.New("p2"),
+			wantStatus:            fwk.NewStatus(fwk.Success),
 		},
 	}
 
@@ -595,8 +615,12 @@ func TestPostFilter(t *testing.T) {
 						t.Errorf("Unexpected status (-want, +got):\n%s", diff)
 					}
 				}
-				if diff := cmp.Diff(tt.wantResult, gotResult); diff != "" {
-					t.Errorf("Unexpected postFilterResult (-want, +got):\n%s", diff)
+				if tt.wantNilPostFilterResult {
+					if gotResult != nil {
+						t.Errorf("expected nil PostFilterResult, got %v", gotResult)
+					}
+				} else {
+					checkPostFilterResult(t, gotResult, tt.expectedNominatedNode, tt.expectedVictims)
 				}
 			})
 		}
@@ -687,7 +711,7 @@ func TestDryRunPreemption(t *testing.T) {
 		name                          string
 		args                          *config.DefaultPreemptionArgs
 		nodeNames                     []string
-		preemptors                    []preemption.Preemptor
+		preemptors                    []*v1.Pod
 		initPods                      []*v1.Pod
 		registerPlugins               []tf.RegisterPluginFunc
 		pdbs                          []*policy.PodDisruptionBudget
@@ -704,8 +728,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterFilterPlugin("FalseFilter", tf.NewFalseFilterPlugin),
 			},
 			nodeNames: []string{"node1", "node2"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(highPriority).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1").UID("p1").Node("node1").Priority(midPriority).Obj(),
@@ -720,8 +744,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterFilterPlugin("TrueFilter", tf.NewTrueFilterPlugin),
 			},
 			nodeNames: []string{"node1", "node2"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(highPriority).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1").UID("p1").Node("node1").Priority(midPriority).Obj(),
@@ -737,8 +761,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterFilterPlugin("MatchFilter", tf.NewMatchFilterPlugin),
 			},
 			nodeNames: []string{"node1", "node2"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("node1").UID("node1").Priority(highPriority).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("node1").UID("node1").Priority(highPriority).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1").UID("p1").Node("node1").Priority(midPriority).Obj(),
@@ -754,8 +778,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			},
 			nodeNames: []string{"node1", "node2"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1").UID("p1").Node("node1").Priority(midPriority).Req(largeRes).Obj(),
@@ -785,8 +809,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			},
 			nodeNames: []string{"node1", "node2"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(lowPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(lowPriority).Req(largeRes).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1").UID("p1").Node("node1").Priority(midPriority).Req(largeRes).Obj(),
@@ -800,8 +824,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			},
 			nodeNames: []string{"node1", "node2"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Priority(lowPriority).Req(smallRes).Obj(),
@@ -834,8 +858,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			},
 			nodeNames: []string{"node1", "node2"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Priority(midPriority).Req(smallRes).Obj(),
@@ -865,8 +889,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			},
 			nodeNames: []string{"node1", "node2"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Priority(lowPriority).Req(smallRes).StartTime(epochTime5).Obj(),
@@ -897,8 +921,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterPluginAsExtensions(interpodaffinity.Name, frameworkruntime.FactoryAdapter(feature.Features{}, interpodaffinity.New), "Filter", "PreFilter"),
 			},
 			nodeNames: []string{"node1", "node2"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Label("foo", "").Priority(highPriority).Req(smallRes).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Label("foo", "").Priority(highPriority).Req(smallRes).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Label("foo", "").Priority(lowPriority).Req(smallRes).
@@ -928,11 +952,11 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterPluginAsExtensions(podtopologyspread.Name, podTopologySpreadFunc, "PreFilter", "Filter"),
 			},
 			nodeNames: []string{"node-a/zone1", "node-b/zone1", "node-x/zone2"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Label("foo", "").Priority(highPriority).
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Label("foo", "").Priority(highPriority).
 					SpreadConstraint(1, "zone", v1.DoNotSchedule, st.MakeLabelSelector().Exists("foo").Obj(), nil, nil, nil, nil).
 					SpreadConstraint(1, "hostname", v1.DoNotSchedule, st.MakeLabelSelector().Exists("foo").Obj(), nil, nil, nil, nil).
-					Obj(), framework.NewCycleState()),
+					Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("pod-a1").UID("pod-a1").Node("node-a").Label("foo", "").Priority(midPriority).Obj(),
@@ -965,8 +989,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			},
 			nodeNames: []string{"node1", "node2"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1").UID("p1").Node("node1").Priority(midPriority).Req(largeRes).Obj(),
@@ -982,8 +1006,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			},
 			nodeNames: []string{"node1"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Label("app", "foo").Priority(midPriority).Req(mediumRes).Obj(),
@@ -1017,8 +1041,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			},
 			nodeNames: []string{"node1"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Label("app", "foo").Priority(midPriority).Req(mediumRes).Obj(),
@@ -1052,8 +1076,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			},
 			nodeNames: []string{"node1"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Label("app", "foo").Priority(midPriority).Req(mediumRes).Obj(),
@@ -1087,8 +1111,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			},
 			nodeNames: []string{"node1"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Label("app", "foo").Priority(midPriority).Req(mediumRes).Obj(),
@@ -1125,8 +1149,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			},
 			nodeNames: []string{"node1", "node2", "node3", "node4", "node5"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1").UID("p1").Node("node1").Priority(midPriority).Req(largeRes).Obj(),
@@ -1162,8 +1186,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			},
 			nodeNames: []string{"node1", "node2", "node3", "node4", "node5"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1").UID("p1").Node("node1").Priority(midPriority).Req(largeRes).Obj(),
@@ -1199,10 +1223,10 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			},
 			nodeNames: []string{"node1", "node2", "node3", "node4", "node5"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("tp1").UID("tp1").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
-				preemption.NewPodPreemptor(st.MakePod().Name("tp2").UID("tp2").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
-				preemption.NewPodPreemptor(st.MakePod().Name("tp3").UID("tp3").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("tp1").UID("tp1").Priority(highPriority).Req(largeRes).Obj(),
+				st.MakePod().Name("tp2").UID("tp2").Priority(highPriority).Req(largeRes).Obj(),
+				st.MakePod().Name("tp3").UID("tp3").Priority(highPriority).Req(largeRes).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1").UID("p1").Node("node1").Priority(midPriority).Req(largeRes).Obj(),
@@ -1268,8 +1292,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			},
 			nodeNames: []string{"node1", "node2", "node3", "node4", "node5"},
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1").UID("p1").Node("node1").Label("app", "foo").Priority(midPriority).Req(largeRes).Obj(),
@@ -1319,152 +1343,13 @@ func TestDryRunPreemption(t *testing.T) {
 			expectedNumFilterCalled: []int32{12},
 		},
 		{
-			name: "gang of 2 pods fits by preempting victims on two different nodes",
-			registerPlugins: []tf.RegisterPluginFunc{
-				tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
-			},
-			nodeNames: []string{"node1", "node2"},
-			// The Gang: 2 High Prio pods, each requiring Large Resources
-			preemptors: []preemption.Preemptor{
-				newPodGroupPreemptor(highPriority,
-					[]*v1.Pod{
-						st.MakePod().Name("gang-p1").UID("gang-p1").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj(),
-						st.MakePod().Name("gang-p2").UID("gang-p2").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj(),
-					},
-					nil,
-				),
-			},
-			initPods: []*v1.Pod{
-				st.MakePod().Name("victim-n1").UID("victim-n1").Node("node1").Priority(lowPriority).Req(largeRes).Obj(),
-				st.MakePod().Name("victim-n2").UID("victim-n2").Node("node2").Priority(lowPriority).Req(largeRes).Obj(),
-			},
-			// Expectation: Both nodes are returned as candidates with their respective victims
-			expected: [][]candidate{
-				{
-					candidate{
-						name: "Cluster-Scope-pg1",
-						victims: &extenderv1.Victims{
-							Pods: []*v1.Pod{
-								st.MakePod().Name("victim-n1").UID("victim-n1").Node("node1").Priority(lowPriority).Req(largeRes).Obj(),
-								st.MakePod().Name("victim-n2").UID("victim-n2").Node("node2").Priority(lowPriority).Req(largeRes).Obj(),
-							},
-						},
-					},
-				},
-			},
-			blockingRules: []blockingRule{
-				{nodeName: "node1", blockingVictims: []string{"victim-n1"}, capacity: 1},
-				{nodeName: "node2", blockingVictims: []string{"victim-n2"}, capacity: 1},
-			},
-			enableWorkloadAwarePreemption: true,
-		},
-		{
-			name:      "gang of 2 pods fails because one member is blocked by non-preemptible pod",
-			nodeNames: []string{"node1", "node2"},
-			preemptors: []preemption.Preemptor{
-				newPodGroupPreemptor(highPriority,
-					[]*v1.Pod{
-						st.MakePod().Name("gang-p1").UID("gang-p1").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj(),
-						st.MakePod().Name("gang-p2").UID("gang-p2").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj(),
-					},
-					nil,
-				),
-			},
-			initPods: []*v1.Pod{
-				// Node 1: Valid victim (Low Priority)
-				st.MakePod().Name("victim-n1").UID("victim-n1").Node("node1").Priority(lowPriority).Req(largeRes).Obj(),
-				// Node 2: Invalid victim (Very High Priority - cannot be preempted)
-				st.MakePod().Name("blocker-n2").UID("blocker-n2").Node("node2").Priority(veryHighPriority).Req(largeRes).Obj(),
-			},
-			blockingRules: []blockingRule{
-				{nodeName: "node1", blockingVictims: []string{"victim-n1"}, capacity: 1},
-				{nodeName: "node2", blockingVictims: []string{"blocker-n2"}, capacity: 1},
-			},
-			// Expected: Empty (Failure). Gang needs 2 slots, only found 1 feasible slot.
-			expected: [][]candidate{{}},
-		},
-		{
-			name:      "gang of 2 pods fits on a SINGLE node by preempting multiple victims there",
-			nodeNames: []string{"node1"},
-			preemptors: []preemption.Preemptor{
-				newPodGroupPreemptor(highPriority,
-					[]*v1.Pod{
-						st.MakePod().Name("gang-p1").UID("gang-p1").WorkloadRef(w1).Priority(highPriority).Req(smallRes).Obj(),
-						st.MakePod().Name("gang-p2").UID("gang-p2").WorkloadRef(w1).Priority(highPriority).Req(smallRes).Obj(),
-					},
-					nil,
-				),
-			},
-			initPods: []*v1.Pod{
-				st.MakePod().Name("victim-a").UID("victim-a").Node("node1").Priority(lowPriority).Req(smallRes).Obj(),
-				st.MakePod().Name("victim-b").UID("victim-b").Node("node1").Priority(lowPriority).Req(smallRes).Obj(),
-			},
-			blockingRules: []blockingRule{
-				// Key Rule: Removing BOTH victims unlocks capacity 2
-				{nodeName: "node1", blockingVictims: []string{"victim-a", "victim-b"}, capacity: 2},
-			},
-			expected: [][]candidate{
-				{
-					candidate{
-						name: "Cluster-Scope-pg1",
-						victims: &extenderv1.Victims{
-							Pods: []*v1.Pod{
-								st.MakePod().Name("victim-a").UID("victim-a").Node("node1").Priority(lowPriority).Req(smallRes).Obj(),
-								st.MakePod().Name("victim-b").UID("victim-b").Node("node1").Priority(lowPriority).Req(smallRes).Obj(),
-							},
-						},
-					},
-				},
-			},
-			enableWorkloadAwarePreemption: true,
-		},
-		{
-			name:      "gang of 2 pods requires preempting a Medium priority victim because Low alone is insufficient",
-			nodeNames: []string{"node1", "node2"},
-			preemptors: []preemption.Preemptor{
-				newPodGroupPreemptor(highPriority,
-					[]*v1.Pod{
-						st.MakePod().Name("gang-p1").UID("gang-p1").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj(),
-						st.MakePod().Name("gang-p2").UID("gang-p2").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj(),
-					},
-					nil,
-				),
-			},
-			initPods: []*v1.Pod{
-				// Node 1: Low Priority (Will be chosen first)
-				st.MakePod().Name("low-p-victim").UID("low-p-victim").Node("node1").Priority(lowPriority).Req(largeRes).Obj(),
-				// Node 2: Mid Priority (Must also be chosen to reach capacity 2)
-				st.MakePod().Name("mid-p-victim").UID("mid-p-victim").Node("node2").Priority(midPriority).Req(largeRes).Obj(),
-			},
-			blockingRules: []blockingRule{
-				{nodeName: "node1", blockingVictims: []string{"low-p-victim"}, capacity: 1},
-				{nodeName: "node2", blockingVictims: []string{"mid-p-victim"}, capacity: 1},
-			},
-			enableWorkloadAwarePreemption: true,
-			expected: [][]candidate{
-				{
-					candidate{
-						name: "Cluster-Scope-pg1",
-						victims: &extenderv1.Victims{
-							Pods: []*v1.Pod{
-								st.MakePod().Name("low-p-victim").UID("low-p-victim").Node("node1").Priority(lowPriority).Req(largeRes).Obj(),
-								st.MakePod().Name("mid-p-victim").UID("mid-p-victim").Node("node2").Priority(midPriority).Req(largeRes).Obj(),
-							},
-						},
-					},
-				},
-			},
-		},
-		{
 			name:      "single pod preemptor triggers atomic preemption of a distributed workload victim",
 			nodeNames: []string{"node1", "node2"},
 
 			// Preemptor: Single High Priority Pod
 			// It only needs to find ONE node to run on.
-			preemptors: []preemption.Preemptor{
-				preemption.NewPodPreemptor(
-					st.MakePod().Name("preemptor").UID("preemptor").Priority(highPriority).Req(largeRes).Obj(),
-					framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("preemptor").UID("preemptor").Priority(highPriority).Req(largeRes).Obj(),
 			},
 
 			// Init: Workload w1 split across two nodes
@@ -1547,13 +1432,9 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterBindPlugin(defaultbinder.Name, defaultbinder.New),
 			)
 			registeredPlugins = append(registeredPlugins, tt.registerPlugins...)
-			var preemptorPods []*v1.Pod
-			for _, pod := range tt.preemptors {
-				preemptorPods = append(preemptorPods, pod.Members()...)
-			}
 
 			var objs []runtime.Object
-			for _, p := range append(preemptorPods, tt.initPods...) {
+			for _, p := range append(tt.preemptors, tt.initPods...) {
 				objs = append(objs, p)
 			}
 			for _, n := range nodes {
@@ -1611,22 +1492,19 @@ func TestDryRunPreemption(t *testing.T) {
 			getOffsetRand = rand.New(rand.NewSource(4)).Int31n
 			var prevNumFilterCalled int32
 			for cycle, preemptor := range tt.preemptors {
-				for i, pod := range preemptor.Members() {
-					// Some tests rely on PreFilter plugin to compute its CycleState.
-					if _, status, _ := testingFwk.RunPreFilterPlugins(ctx, preemptor.CycleStates()[i], pod); !status.IsSuccess() {
-						t.Errorf("cycle %d: Unexpected PreFilter Status: %v", cycle, status)
-					}
+				state := framework.NewCycleState()
+				// Some tests rely on PreFilter plugin to compute its CycleState.
+				if _, status, _ := testingFwk.RunPreFilterPlugins(ctx, state, preemptor); !status.IsSuccess() {
+					t.Errorf("cycle %d: Unexpected PreFilter Status: %v", cycle, status)
 				}
 
 				offset, numCandidates := pl.GetOffsetAndNumCandidates(int32(len(nodeInfos)))
-
-				domains := preemption.NewDomainsForTest(*pl.Evaluator, preemptor, nodeInfos, tt.enableWorkloadAwarePreemption)
 
 				if tt.blockingRules != nil {
 					pl.SimulatePodScheduling = getMockCanPlacePodsFunc(tt.blockingRules)
 				}
 
-				got, _, _ := pl.Evaluator.DryRunPreemption(ctx, preemptor, domains, tt.pdbs, offset, numCandidates)
+				got, _, _ := pl.Evaluator.DryRunPreemption(ctx, state, preemptor, nodeInfos, tt.pdbs, offset, numCandidates)
 				// Sort the values (inner victims) and the candidate itself (by its NominatedNodeName).
 				for i := range got {
 					victims := got[i].Victims().Pods
@@ -1655,15 +1533,13 @@ func TestDryRunPreemption(t *testing.T) {
 
 func TestSelectBestCandidate(t *testing.T) {
 	var (
-		w1 = &v1.WorkloadReference{PodGroup: "pg1"}
 		w2 = &v1.WorkloadReference{PodGroup: "pg2"}
-		w3 = &v1.WorkloadReference{PodGroup: "pg3"}
 	)
 	tests := []struct {
 		name                          string
 		registerPlugin                tf.RegisterPluginFunc
 		nodeNames                     []string
-		preemptor                     preemption.Preemptor
+		preemptor                     *v1.Pod
 		pods                          []*v1.Pod
 		expected                      []string
 		blockingRules                 []blockingRule
@@ -1673,7 +1549,7 @@ func TestSelectBestCandidate(t *testing.T) {
 			name:           "node with min highest priority pod is picked",
 			registerPlugin: tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			nodeNames:      []string{"node1", "node2", "node3"},
-			preemptor:      preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(), framework.NewCycleState()),
+			preemptor:      st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Priority(midPriority).Req(mediumRes).StartTime(epochTime).Obj(),
 				st.MakePod().Name("p1.2").UID("p1.2").Node("node1").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
@@ -1688,7 +1564,7 @@ func TestSelectBestCandidate(t *testing.T) {
 			name:           "when highest priorities are the same, minimum sum of priorities is picked",
 			registerPlugin: tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			nodeNames:      []string{"node1", "node2", "node3"},
-			preemptor:      preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(), framework.NewCycleState()),
+			preemptor:      st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Priority(midPriority).Req(mediumRes).StartTime(epochTime).Obj(),
 				st.MakePod().Name("p1.2").UID("p1.2").Node("node1").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
@@ -1703,7 +1579,7 @@ func TestSelectBestCandidate(t *testing.T) {
 			name:           "when highest priority and sum are the same, minimum number of pods is picked",
 			registerPlugin: tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			nodeNames:      []string{"node1", "node2", "node3"},
-			preemptor:      preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(), framework.NewCycleState()),
+			preemptor:      st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Priority(midPriority).Req(smallRes).StartTime(epochTime).Obj(),
 				st.MakePod().Name("p1.2").UID("p1.2").Node("node1").Priority(negPriority).Req(smallRes).StartTime(epochTime).Obj(),
@@ -1723,7 +1599,7 @@ func TestSelectBestCandidate(t *testing.T) {
 			name:           "sum of adjusted priorities is considered",
 			registerPlugin: tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			nodeNames:      []string{"node1", "node2", "node3"},
-			preemptor:      preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(), framework.NewCycleState()),
+			preemptor:      st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Priority(midPriority).Req(smallRes).StartTime(epochTime).Obj(),
 				st.MakePod().Name("p1.2").UID("p1.2").Node("node1").Priority(negPriority).Req(smallRes).StartTime(epochTime).Obj(),
@@ -1740,7 +1616,7 @@ func TestSelectBestCandidate(t *testing.T) {
 			name:           "non-overlapping lowest high priority, sum priorities, and number of pods",
 			registerPlugin: tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			nodeNames:      []string{"node1", "node2", "node3", "node4"},
-			preemptor:      preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(veryHighPriority).Req(veryLargeRes).Obj(), framework.NewCycleState()),
+			preemptor:      st.MakePod().Name("p").UID("p").Priority(veryHighPriority).Req(veryLargeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Priority(midPriority).Req(smallRes).StartTime(epochTime).Obj(),
 				st.MakePod().Name("p1.2").UID("p1.2").Node("node1").Priority(lowPriority).Req(smallRes).StartTime(epochTime).Obj(),
@@ -1761,7 +1637,7 @@ func TestSelectBestCandidate(t *testing.T) {
 			name:           "same priority, same number of victims, different start time for each node's pod",
 			registerPlugin: tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			nodeNames:      []string{"node1", "node2", "node3"},
-			preemptor:      preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(), framework.NewCycleState()),
+			preemptor:      st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Priority(midPriority).Req(mediumRes).StartTime(epochTime2).Obj(),
 				st.MakePod().Name("p1.2").UID("p1.2").Node("node1").Priority(midPriority).Req(mediumRes).StartTime(epochTime2).Obj(),
@@ -1776,7 +1652,7 @@ func TestSelectBestCandidate(t *testing.T) {
 			name:           "same priority, same number of victims, different start time for all pods",
 			registerPlugin: tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			nodeNames:      []string{"node1", "node2", "node3"},
-			preemptor:      preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(), framework.NewCycleState()),
+			preemptor:      st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Priority(midPriority).Req(mediumRes).StartTime(epochTime4).Obj(),
 				st.MakePod().Name("p1.2").UID("p1.2").Node("node1").Priority(midPriority).Req(mediumRes).StartTime(epochTime2).Obj(),
@@ -1791,7 +1667,7 @@ func TestSelectBestCandidate(t *testing.T) {
 			name:           "different priority, same number of victims, different start time for all pods",
 			registerPlugin: tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			nodeNames:      []string{"node1", "node2", "node3"},
-			preemptor:      preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(), framework.NewCycleState()),
+			preemptor:      st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Priority(lowPriority).Req(mediumRes).StartTime(epochTime4).Obj(),
 				st.MakePod().Name("p1.2").UID("p1.2").Node("node1").Priority(midPriority).Req(mediumRes).StartTime(epochTime2).Obj(),
@@ -1803,84 +1679,11 @@ func TestSelectBestCandidate(t *testing.T) {
 			expected: []string{"node2"},
 		},
 		{
-			name:           "gang preemptor prefers node with lower priority victim (Workload vs Workload)",
-			registerPlugin: tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
-			nodeNames:      []string{"node1", "node2"},
-			// Preemptor: Gang of 2 High Priority Pods
-			preemptor: newPodGroupPreemptor(highPriority,
-				[]*v1.Pod{
-					st.MakePod().Name("gang-p1").UID("gang-p1").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj(),
-					st.MakePod().Name("gang-p2").UID("gang-p2").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj(),
-				}, nil),
-			pods: []*v1.Pod{
-				// Node 1: Occupied by Mid-Priority Workload (w2)
-				st.MakePod().Name("w2-p1").UID("w2-p1").Node("node1").WorkloadRef(w2).Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("w2-p2").UID("w2-p2").Node("node1").WorkloadRef(w2).Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
-				// Node 2: Occupied by Low-Priority Workload (w3)
-				st.MakePod().Name("w3-p1").UID("w3-p1").Node("node2").WorkloadRef(w3).Priority(lowPriority).Req(largeRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("w3-p2").UID("w3-p2").Node("node2").WorkloadRef(w3).Priority(lowPriority).Req(largeRes).StartTime(epochTime).Obj(),
-			},
-			blockingRules: []blockingRule{
-				{nodeName: "node1", blockingVictims: []string{"w2-p1", "w2-p2"}, capacity: 2},
-				{nodeName: "node2", blockingVictims: []string{"w3-p1", "w3-p2"}, capacity: 2},
-			},
-			enableWorkloadAwarePreemption: true,
-			expected:                      []string{"Cluster-Scope-pg1"},
-		},
-		{
-			name:           "gang preemptor prefers node with FEWER victims (when priorities equal)",
-			registerPlugin: tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
-			nodeNames:      []string{"node1", "node2"},
-			preemptor: newPodGroupPreemptor(highPriority,
-				[]*v1.Pod{
-					st.MakePod().Name("gang-p1").UID("gang-p1").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj(),
-				}, nil),
-			pods: []*v1.Pod{
-				// Node 1: Two small pods (Same Low Priority)
-				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Priority(lowPriority).Req(smallRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("p1.2").UID("p1.2").Node("node1").Priority(lowPriority).Req(smallRes).StartTime(epochTime).Obj(),
-				// Node 2: One larger pod (Same Low Priority)
-				st.MakePod().Name("p2.1").UID("p2.1").Node("node2").Priority(lowPriority).Req(largeRes).StartTime(epochTime).Obj(),
-			},
-
-			blockingRules: []blockingRule{
-				{nodeName: "node1", blockingVictims: []string{"p1.1", "p1.2"}, capacity: 1},
-				{nodeName: "node2", blockingVictims: []string{"p2.1"}, capacity: 1},
-			},
-			enableWorkloadAwarePreemption: true,
-			expected:                      []string{"Cluster-Scope-pg1"},
-		},
-		{
-			name:           "gang preemptor prefers node with NEWER victims (break tie with StartTime)",
-			registerPlugin: tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
-			nodeNames:      []string{"node1", "node2"},
-			preemptor: newPodGroupPreemptor(highPriority,
-				[]*v1.Pod{
-					st.MakePod().Name("gang-p1").UID("gang-p1").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj(),
-				}, nil),
-
-			pods: []*v1.Pod{
-				// Node 1: Old Workload (Running for a long time) - epochTime1 is older
-				st.MakePod().Name("old-p1").UID("old-p1").Node("node1").Priority(lowPriority).Req(largeRes).StartTime(epochTime1).Obj(),
-				// Node 2: New Workload (Just started) - epochTime2 is newer
-				st.MakePod().Name("new-p1").UID("new-p1").Node("node2").Priority(lowPriority).Req(largeRes).StartTime(epochTime2).Obj(),
-			},
-
-			blockingRules: []blockingRule{
-				{nodeName: "node1", blockingVictims: []string{"old-p1"}, capacity: 1},
-				{nodeName: "node2", blockingVictims: []string{"new-p1"}, capacity: 1},
-			},
-			enableWorkloadAwarePreemption: true,
-			expected:                      []string{"Cluster-Scope-pg1"},
-		},
-		{
 			name:           "distributed gang victim: selection accounts for TOTAL victims across cluster (Side-Effect Check)",
 			registerPlugin: tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
 			nodeNames:      []string{"node1", "node2", "node3"},
 			// Preemptor: Single Pod needs Node1 or Node2
-			preemptor: preemption.NewPodPreemptor(
-				st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(),
-				framework.NewCycleState()),
+			preemptor: st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(),
 			pods: []*v1.Pod{
 				// Victim A (Node 1): Single standalone pod
 				st.MakePod().Name("standalone").UID("standalone").Node("node1").Priority(lowPriority).Req(largeRes).StartTime(epochTime).Obj(),
@@ -1910,11 +1713,7 @@ func TestSelectBestCandidate(t *testing.T) {
 			}
 
 			var objs []runtime.Object
-			var preemptorPods []*v1.Pod
-			preemptorPods = append(preemptorPods, tt.preemptor.Members()...)
-			for _, pod := range preemptorPods {
-				objs = append(objs, pod)
-			}
+			objs = append(objs, tt.preemptor)
 
 			for _, pod := range tt.pods {
 				objs = append(objs, pod)
@@ -1946,11 +1745,10 @@ func TestSelectBestCandidate(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			for i, pod := range tt.preemptor.Members() {
-				// Some tests rely on PreFilter plugin to compute its CycleState.
-				if _, status, _ := fwk.RunPreFilterPlugins(ctx, tt.preemptor.CycleStates()[i], pod); !status.IsSuccess() {
-					t.Errorf("Unexpected PreFilter Status: %v", status)
-				}
+			state := framework.NewCycleState()
+			// Some tests rely on PreFilter plugin to compute its CycleState.
+			if _, status, _ := fwk.RunPreFilterPlugins(ctx, state, tt.preemptor); !status.IsSuccess() {
+				t.Errorf("Unexpected PreFilter Status: %v", status)
 			}
 
 			pl, err := New(ctx, getDefaultDefaultPreemptionArgs(), fwk, feature.Features{
@@ -1964,8 +1762,7 @@ func TestSelectBestCandidate(t *testing.T) {
 			}
 
 			offset, numCandidates := pl.GetOffsetAndNumCandidates(int32(len(nodeInfos)))
-			domains := preemption.NewDomainsForTest(*pl.Evaluator, tt.preemptor, nodeInfos, tt.enableWorkloadAwarePreemption)
-			candidates, _, _ := pl.Evaluator.DryRunPreemption(ctx, tt.preemptor, domains, nil, offset, numCandidates)
+			candidates, _, _ := pl.Evaluator.DryRunPreemption(ctx, state, tt.preemptor, nodeInfos, nil, offset, numCandidates)
 			s := pl.Evaluator.SelectCandidate(ctx, candidates)
 			if s == nil || len(s.Name()) == 0 {
 				t.Fatalf("expected any node in %v, but candidate is missing", tt.expected)
@@ -1985,10 +1782,6 @@ func TestSelectBestCandidate(t *testing.T) {
 }
 
 func TestCustomSelection(t *testing.T) {
-	var (
-		w1 = &v1.WorkloadReference{PodGroup: "pg1"}
-	)
-
 	victimLabelsAreEligible := func(key, val string) IsEligiblePreemptorFunc {
 		return func(domain preemption.Domain, victim preemption.PreemptionUnit, preemptor preemption.Preemptor) bool {
 			for _, pod := range victim.Pods() {
@@ -2042,7 +1835,7 @@ func TestCustomSelection(t *testing.T) {
 		name                          string
 		eligiblePreemptor             IsEligiblePreemptorFunc
 		nodeNames                     []string
-		preemptor                     preemption.Preemptor
+		preemptor                     *v1.Pod
 		pods                          []*v1.Pod
 		expected                      map[string][]string
 		blockingRules                 []blockingRule
@@ -2052,7 +1845,7 @@ func TestCustomSelection(t *testing.T) {
 			name:              "filter for matching pod label: high priority",
 			eligiblePreemptor: victimLabelsAreEligible("preemptible", "yes"),
 			nodeNames:         []string{"node1", "node2", "node3", "node4"},
-			preemptor:         preemption.NewPodPreemptor(st.MakePod().Name("p1").UID("p1").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptor:         st.MakePod().Name("p1").UID("p1").Priority(highPriority).Req(largeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("v1").UID("v1").Label("preemptible", "no").Node("node1").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
 				st.MakePod().Name("v2").UID("v2").Label("preemptible", "yes").Node("node2").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
@@ -2065,7 +1858,7 @@ func TestCustomSelection(t *testing.T) {
 			name:              "filter for matching pod label: mid priority",
 			eligiblePreemptor: victimLabelsAreEligible("preemptible", "yes"),
 			nodeNames:         []string{"node1", "node2", "node3", "node4"},
-			preemptor:         preemption.NewPodPreemptor(st.MakePod().Name("p2").UID("p2").Priority(midPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptor:         st.MakePod().Name("p2").UID("p2").Priority(midPriority).Req(largeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("v1").UID("v1").Label("preemptible", "no").Node("node1").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
 				st.MakePod().Name("v2").UID("v2").Label("preemptible", "yes").Node("node2").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
@@ -2078,7 +1871,7 @@ func TestCustomSelection(t *testing.T) {
 			name:              "filter for matching pod label: low priority",
 			eligiblePreemptor: victimLabelsAreEligible("preemptible", "yes"),
 			nodeNames:         []string{"node1", "node2", "node3", "node4"},
-			preemptor:         preemption.NewPodPreemptor(st.MakePod().Name("p3").UID("p3").Priority(lowPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptor:         st.MakePod().Name("p3").UID("p3").Priority(lowPriority).Req(largeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("v1").UID("v1").Label("preemptible", "no").Node("node1").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
 				st.MakePod().Name("v2").UID("v2").Label("preemptible", "yes").Node("node2").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
@@ -2091,7 +1884,7 @@ func TestCustomSelection(t *testing.T) {
 			name:              "filter for matching victim node: high priority",
 			eligiblePreemptor: domainNodeNamesAreEligible([]string{"node1"}),
 			nodeNames:         []string{"node1", "node2", "node3"},
-			preemptor:         preemption.NewPodPreemptor(st.MakePod().Name("p3").UID("p3").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptor:         st.MakePod().Name("p3").UID("p3").Priority(highPriority).Req(largeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("v1").UID("v1").Node("node1").Priority(highPriority).Req(mediumRes).StartTime(epochTime).Obj(),
 				st.MakePod().Name("v2").UID("v2").Node("node1").Priority(midPriority).Req(smallRes).StartTime(epochTime).Obj(),
@@ -2105,7 +1898,7 @@ func TestCustomSelection(t *testing.T) {
 			name:              "filter for matching victim node: mid priority",
 			eligiblePreemptor: domainNodeNamesAreEligible([]string{"node1"}),
 			nodeNames:         []string{"node1", "node2", "node3"},
-			preemptor:         preemption.NewPodPreemptor(st.MakePod().Name("p3").UID("p3").Priority(midPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptor:         st.MakePod().Name("p3").UID("p3").Priority(midPriority).Req(largeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("v1").UID("v1").Node("node1").Priority(highPriority).Req(smallRes).StartTime(epochTime).Obj(),
 				st.MakePod().Name("v2").UID("v2").Node("node1").Priority(midPriority).Req(smallRes).StartTime(epochTime).Obj(),
@@ -2119,7 +1912,7 @@ func TestCustomSelection(t *testing.T) {
 			name:              "filter for matching victim node: low priority",
 			eligiblePreemptor: domainNodeNamesAreEligible([]string{"node1"}),
 			nodeNames:         []string{"node1", "node2", "node3"},
-			preemptor:         preemption.NewPodPreemptor(st.MakePod().Name("p3").UID("p3").Priority(lowPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptor:         st.MakePod().Name("p3").UID("p3").Priority(lowPriority).Req(largeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("v1").UID("v1").Node("node1").Priority(highPriority).Req(smallRes).StartTime(epochTime).Obj(),
 				st.MakePod().Name("v2").UID("v2").Node("node1").Priority(midPriority).Req(smallRes).StartTime(epochTime).Obj(),
@@ -2133,7 +1926,7 @@ func TestCustomSelection(t *testing.T) {
 			name:              "only pods at or above specified priority can preempted: high priority",
 			eligiblePreemptor: priorityBelowThresholdCannotPreempt(highPriority),
 			nodeNames:         []string{"node1", "node2", "node3"},
-			preemptor:         preemption.NewPodPreemptor(st.MakePod().Name("p1").UID("p1").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptor:         st.MakePod().Name("p1").UID("p1").Priority(highPriority).Req(largeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("v1").UID("v1").Node("node1").Priority(highPriority).Req(largeRes).StartTime(epochTime).Obj(),
 				st.MakePod().Name("v2").UID("v2").Node("node2").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
@@ -2146,7 +1939,7 @@ func TestCustomSelection(t *testing.T) {
 			name:              "only pods at or above specified priority can preempted: mid priority",
 			eligiblePreemptor: priorityBelowThresholdCannotPreempt(highPriority),
 			nodeNames:         []string{"node1", "node2", "node3"},
-			preemptor:         preemption.NewPodPreemptor(st.MakePod().Name("p2").UID("p2").Priority(midPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptor:         st.MakePod().Name("p2").UID("p2").Priority(midPriority).Req(largeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("v1").UID("v1").Node("node1").Priority(highPriority).Req(largeRes).StartTime(epochTime).Obj(),
 				st.MakePod().Name("v2").UID("v2").Node("node2").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
@@ -2159,7 +1952,7 @@ func TestCustomSelection(t *testing.T) {
 			name:              "only pods at or below specified priority can be preempted: high priority",
 			eligiblePreemptor: priorityAboveThresholdCannotBePreempted(midPriority),
 			nodeNames:         []string{"node1", "node2", "node3"},
-			preemptor:         preemption.NewPodPreemptor(st.MakePod().Name("p1").UID("p1").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptor:         st.MakePod().Name("p1").UID("p1").Priority(highPriority).Req(largeRes).Obj(),
 			pods: []*v1.Pod{
 				st.MakePod().Name("v1").UID("v1").Node("node1").Priority(highPriority).Req(largeRes).StartTime(epochTime).Obj(),
 				st.MakePod().Name("v2").UID("v2").Node("node2").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
@@ -2167,113 +1960,6 @@ func TestCustomSelection(t *testing.T) {
 			},
 			// the lowPriority pod can be preempted but not the midPriority pod
 			expected:                      map[string][]string{"node2": {"v2"}, "node3": {"v3"}},
-			enableWorkloadAwarePreemption: true,
-		},
-		{
-			name:              "workload: filter for matching pod label: high priority",
-			eligiblePreemptor: victimLabelsAreEligible("preemptible", "yes"),
-			nodeNames:         []string{"node1", "node2", "node3", "node4"},
-			preemptor: newPodGroupPreemptor(highPriority,
-				[]*v1.Pod{st.MakePod().Name("gang-p1").UID("gang-p1").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj()},
-				nil),
-			pods: []*v1.Pod{
-				st.MakePod().Name("v1").UID("v1").Label("preemptible", "no").Node("node1").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("v2").UID("v2").Label("preemptible", "yes").Node("node2").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("v3").UID("v3").Label("preemptible", "yes").Node("node3").Priority(lowPriority).Req(largeRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("v4").UID("v4").Node("node4").Priority(lowPriority).Req(largeRes).StartTime(epochTime).Obj(),
-			},
-			blockingRules: []blockingRule{
-				{nodeName: "node1", blockingVictims: []string{"v1"}, capacity: 1},
-				{nodeName: "node2", blockingVictims: []string{"v2"}, capacity: 1},
-				{nodeName: "node3", blockingVictims: []string{"v3"}, capacity: 1},
-				{nodeName: "node4", blockingVictims: []string{"v4"}, capacity: 1},
-			},
-			expected:                      map[string][]string{"Cluster-Scope-pg1": {"v3"}},
-			enableWorkloadAwarePreemption: true,
-		},
-		{
-			name:              "workload: filter for matching pod label: mid priority",
-			eligiblePreemptor: victimLabelsAreEligible("preemptible", "yes"),
-			nodeNames:         []string{"node1", "node2", "node3", "node4"},
-			// Preemptor: Mid Priority Workload
-			preemptor: newPodGroupPreemptor(midPriority,
-				[]*v1.Pod{st.MakePod().Name("gang-p2").UID("gang-p2").WorkloadRef(w1).Priority(midPriority).Req(largeRes).Obj()},
-				nil),
-			pods: []*v1.Pod{
-				st.MakePod().Name("v1").UID("v1").Label("preemptible", "no").Node("node1").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("v2").UID("v2").Label("preemptible", "yes").Node("node2").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("v3").UID("v3").Label("preemptible", "yes").Node("node3").Priority(lowPriority).Req(largeRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("v4").UID("v4").Node("node4").Priority(lowPriority).Req(largeRes).StartTime(epochTime).Obj(),
-			},
-			blockingRules: []blockingRule{
-				{nodeName: "node1", blockingVictims: []string{"v1"}, capacity: 1},
-				{nodeName: "node2", blockingVictims: []string{"v2"}, capacity: 1},
-				{nodeName: "node3", blockingVictims: []string{"v3"}, capacity: 1},
-				{nodeName: "node4", blockingVictims: []string{"v4"}, capacity: 1},
-			},
-			enableWorkloadAwarePreemption: true,
-			expected:                      map[string][]string{"Cluster-Scope-pg1": {"v3"}},
-		},
-		{
-			name:              "workload: filter for matching victim node: high priority",
-			eligiblePreemptor: domainNodeNamesAreEligible([]string{"node1"}),
-			nodeNames:         []string{"node1", "node2", "node3"},
-			preemptor: newPodGroupPreemptor(highPriority,
-				[]*v1.Pod{st.MakePod().Name("gang-p3").UID("gang-p3").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj()},
-				nil),
-			pods: []*v1.Pod{
-				st.MakePod().Name("v1").UID("v1").Node("node1").Priority(highPriority).Req(mediumRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("v2").UID("v2").Node("node1").Priority(midPriority).Req(mediumRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("v3").UID("v3").Node("node1").Priority(lowPriority).Req(smallRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("v4").UID("v4").Node("node2").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("v5").UID("v5").Node("node3").Priority(lowPriority).Req(largeRes).StartTime(epochTime).Obj(),
-			},
-			blockingRules: []blockingRule{
-				{nodeName: "node1", blockingVictims: []string{"v2", "v3"}, capacity: 1},
-				{nodeName: "node2", blockingVictims: []string{"v4"}, capacity: 1},
-				{nodeName: "node3", blockingVictims: []string{"v5"}, capacity: 1},
-			},
-			enableWorkloadAwarePreemption: true,
-			expected:                      map[string][]string{"Cluster-Scope-pg1": {"v2", "v3"}},
-		},
-		{
-			name:              "workload: only pods at or above specified priority can be preemptor",
-			eligiblePreemptor: priorityBelowThresholdCannotPreempt(highPriority),
-			nodeNames:         []string{"node1", "node2", "node3"},
-			preemptor: newPodGroupPreemptor(highPriority,
-				[]*v1.Pod{st.MakePod().Name("gang-p1").UID("gang-p1").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj()},
-				nil),
-			pods: []*v1.Pod{
-				st.MakePod().Name("v1").UID("v1").Node("node1").Priority(highPriority).Req(largeRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("v2").UID("v2").Node("node2").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("v3").UID("v3").Node("node3").Priority(lowPriority).Req(largeRes).StartTime(epochTime).Obj(),
-			},
-			blockingRules: []blockingRule{
-				{nodeName: "node1", blockingVictims: []string{"v1"}, capacity: 1},
-				{nodeName: "node2", blockingVictims: []string{"v2"}, capacity: 1},
-				{nodeName: "node3", blockingVictims: []string{"v3"}, capacity: 1},
-			},
-			expected:                      map[string][]string{"Cluster-Scope-pg1": {"v3"}},
-			enableWorkloadAwarePreemption: true,
-		},
-		{
-			name:              "workload: only pods at or below specified priority can be preempted",
-			eligiblePreemptor: priorityAboveThresholdCannotBePreempted(midPriority),
-			nodeNames:         []string{"node1", "node2", "node3"},
-			preemptor: newPodGroupPreemptor(highPriority,
-				[]*v1.Pod{st.MakePod().Name("gang-p1").UID("gang-p1").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj()},
-				nil),
-			pods: []*v1.Pod{
-				st.MakePod().Name("v1").UID("v1").Node("node1").Priority(highPriority).Req(largeRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("v2").UID("v2").Node("node2").Priority(midPriority).Req(largeRes).StartTime(epochTime).Obj(),
-				st.MakePod().Name("v3").UID("v3").Node("node3").Priority(lowPriority).Req(largeRes).StartTime(epochTime).Obj(),
-			},
-			blockingRules: []blockingRule{
-				{nodeName: "node1", blockingVictims: []string{"v1"}, capacity: 1},
-				{nodeName: "node2", blockingVictims: []string{"v2"}, capacity: 1},
-				{nodeName: "node3", blockingVictims: []string{"v3"}, capacity: 1},
-			},
-			expected:                      map[string][]string{"Cluster-Scope-pg1": {"v3"}},
 			enableWorkloadAwarePreemption: true,
 		},
 	}
@@ -2286,13 +1972,7 @@ func TestCustomSelection(t *testing.T) {
 
 			var objs []runtime.Object
 
-			var premptorPods []*v1.Pod
-			premptorPods = append(premptorPods, tt.preemptor.Members()...)
-
-			for _, pod := range premptorPods {
-				objs = append(objs, pod)
-
-			}
+			objs = append(objs, tt.preemptor)
 			for _, pod := range tt.pods {
 				objs = append(objs, pod)
 			}
@@ -2319,11 +1999,10 @@ func TestCustomSelection(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			for i, pod := range tt.preemptor.Members() {
-				// Some tests rely on PreFilter plugin to compute its CycleState.
-				if _, status, _ := fwk.RunPreFilterPlugins(ctx, tt.preemptor.CycleStates()[i], pod); !status.IsSuccess() {
-					t.Errorf("Unexpected PreFilter Status: %v", status)
-				}
+			state := framework.NewCycleState()
+			// Some tests rely on PreFilter plugin to compute its CycleState.
+			if _, status, _ := fwk.RunPreFilterPlugins(ctx, state, tt.preemptor); !status.IsSuccess() {
+				t.Errorf("Unexpected PreFilter Status: %v", status)
 			}
 			nodeInfos, err := snapshot.NodeInfos().List()
 			if err != nil {
@@ -2345,8 +2024,7 @@ func TestCustomSelection(t *testing.T) {
 				pl.IsEligiblePreemptor = tt.eligiblePreemptor
 			}
 			offset, numCandidates := pl.GetOffsetAndNumCandidates(int32(len(nodeInfos)))
-			domains := preemption.NewDomainsForTest(*pl.Evaluator, tt.preemptor, nodeInfos, tt.enableWorkloadAwarePreemption)
-			candidates, _, _ := pl.Evaluator.DryRunPreemption(ctx, tt.preemptor, domains, nil, offset, numCandidates)
+			candidates, _, _ := pl.Evaluator.DryRunPreemption(ctx, state, tt.preemptor, nodeInfos, nil, offset, numCandidates)
 			// check that the candidates match what's expected
 			if len(tt.expected) != len(candidates) {
 				candidateNames := []string{}
@@ -2407,19 +2085,20 @@ func TestCustomOrdering(t *testing.T) {
 	}
 
 	tests := []struct {
-		name          string
-		orderVictims  MoreImportantVictimFunc
-		nodeNames     []string
-		preemptor     preemption.Preemptor
-		pods          []*v1.Pod
-		blockingRules []blockingRule
-		expectedPods  []string
+		name                          string
+		orderVictims                  MoreImportantVictimFunc
+		nodeNames                     []string
+		preemptor                     *v1.Pod
+		pods                          []*v1.Pod
+		blockingRules                 []blockingRule
+		expectedPods                  []string
+		enableWorkloadAwarePreemption bool
 	}{
 		{
 			name:         "select newest pods",
 			orderVictims: orderByOldestStartVictim,
 			nodeNames:    []string{"node1"},
-			preemptor:    preemption.NewPodPreemptor(st.MakePod().Name("p2").UID("p2").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptor:    st.MakePod().Name("p2").UID("p2").Priority(highPriority).Req(largeRes).Obj(),
 			// size victims to require at least two to be preempted
 			pods: []*v1.Pod{
 				st.MakePod().Name("v1").UID("v1").Node("node1").Priority(lowPriority).Req(mediumRes).StartTime(epochTime2).Obj(),
@@ -2434,7 +2113,7 @@ func TestCustomOrdering(t *testing.T) {
 			orderVictims: orderByOldestStartVictim, // Strategy: Sort victims so Newest are first (to be killed)
 			nodeNames:    []string{"node1"},
 			// Preemptor: High Priority Pod needing LargeRes
-			preemptor: preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptor: st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(),
 			pods: []*v1.Pod{
 				// Workload 1: OLD (Start = epochTime) -> "Senior"
 				st.MakePod().Name("old-w1-p1").UID("w1-p1").Node("node1").WorkloadRef(w1).Priority(lowPriority).Req(mediumRes).StartTime(epochTime).Obj(),
@@ -2447,6 +2126,7 @@ func TestCustomOrdering(t *testing.T) {
 				{nodeName: "node1", blockingVictims: []string{"old-w1-p1", "old-w1-p2"}, capacity: 1},
 				{nodeName: "node1", blockingVictims: []string{"new-w2-p1", "new-w2-p2"}, capacity: 1},
 			},
+			enableWorkloadAwarePreemption: true,
 			// Expectation: The NEWER gang (w2) is selected for preemption.
 			expectedPods: []string{"new-w2-p1", "new-w2-p2"},
 		},
@@ -2454,7 +2134,7 @@ func TestCustomOrdering(t *testing.T) {
 			name:         "workload: select lower priority workload even if it is older",
 			orderVictims: orderByOldestStartVictim,
 			nodeNames:    []string{"node1"},
-			preemptor:    preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(), framework.NewCycleState()),
+			preemptor:    st.MakePod().Name("p").UID("p").Priority(highPriority).Req(largeRes).Obj(),
 			pods: []*v1.Pod{
 				// Workload 1: LOW Priority but OLD (Start = epochTime)
 				st.MakePod().Name("low-old-p1").UID("low-p1").Node("node1").WorkloadRef(w1).Priority(lowPriority).Req(mediumRes).StartTime(epochTime).Obj(),
@@ -2467,6 +2147,7 @@ func TestCustomOrdering(t *testing.T) {
 				{nodeName: "node1", blockingVictims: []string{"low-old-p1", "low-old-p2"}, capacity: 1},
 				{nodeName: "node1", blockingVictims: []string{"mid-new-p1", "mid-new-p2"}, capacity: 1},
 			},
+			enableWorkloadAwarePreemption: true,
 			// Expectation: Priority (Low) is a stronger signal than Age. Preempt w1.
 			expectedPods: []string{"low-old-p1", "low-old-p2"},
 		},
@@ -2479,11 +2160,7 @@ func TestCustomOrdering(t *testing.T) {
 			}
 
 			var objs []runtime.Object
-			var podsToPreempt []*v1.Pod
-			podsToPreempt = append(podsToPreempt, tt.preemptor.Members()...)
-			for _, pod := range podsToPreempt {
-				objs = append(objs, pod)
-			}
+			objs = append(objs, tt.preemptor)
 			for _, pod := range tt.pods {
 				objs = append(objs, pod)
 			}
@@ -2510,18 +2187,19 @@ func TestCustomOrdering(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			for i, pod := range tt.preemptor.Members() {
-				// Some tests rely on PreFilter plugin to compute its CycleState.
-				if _, status, _ := fwk.RunPreFilterPlugins(ctx, tt.preemptor.CycleStates()[i], pod); !status.IsSuccess() {
-					t.Errorf("Unexpected PreFilter Status: %v", status)
-				}
+			state := framework.NewCycleState()
+			// Some tests rely on PreFilter plugin to compute its CycleState.
+			if _, status, _ := fwk.RunPreFilterPlugins(ctx, state, tt.preemptor); !status.IsSuccess() {
+				t.Errorf("Unexpected PreFilter Status: %v", status)
 			}
 			nodeInfos, err := snapshot.NodeInfos().List()
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			pl, err := New(ctx, getDefaultDefaultPreemptionArgs(), fwk, feature.Features{})
+			pl, err := New(ctx, getDefaultDefaultPreemptionArgs(), fwk, feature.Features{
+				EnableWorkloadAwarePreemption: true,
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -2533,8 +2211,7 @@ func TestCustomOrdering(t *testing.T) {
 				pl.MoreImportantVictim = tt.orderVictims
 			}
 			offset, numCandidates := pl.GetOffsetAndNumCandidates(int32(len(nodeInfos)))
-			domains := preemption.NewDomainsForTest(*pl.Evaluator, tt.preemptor, nodeInfos, false)
-			candidates, _, _ := pl.Evaluator.DryRunPreemption(ctx, tt.preemptor, domains, nil, offset, numCandidates)
+			candidates, _, _ := pl.Evaluator.DryRunPreemption(ctx, state, tt.preemptor, nodeInfos, nil, offset, numCandidates)
 			if len(candidates) != 1 {
 				t.Fatalf("expected exactly one node but got %+v", candidates)
 			}
@@ -2823,95 +2500,6 @@ func TestPreempt(t *testing.T) {
 			}),
 			expectedPods: []string{"p1.1", "p1.2"},
 		},
-		// {
-		// 	name: "workload: basic success - gang of 2 fits on a single node by preempting local victims",
-		// 	// Preemptor: Gang of 2 High Prio Pods
-		// 	preemptor: newPodGroupPreemptor(highPriority,
-		// 		[]*v1.Pod{
-		// 			st.MakePod().Name("gang-p1").UID("gang-p1").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj(),
-		// 			st.MakePod().Name("gang-p2").UID("gang-p2").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj(),
-		// 		}, nil),
-		// 	pods: []*v1.Pod{
-		// 		// Node 1: Filled with Low Prio pods
-		// 		st.MakePod().Name("victim-n1-1").UID("v1").Node("node1").Priority(lowPriority).Req(largeRes).Obj(),
-		// 		st.MakePod().Name("victim-n1-2").UID("v2").Node("node1").Priority(lowPriority).Req(largeRes).Obj(),
-		// 		// Other nodes full or irrelevant
-		// 		st.MakePod().Name("safe-n2").UID("s1").Node("node2").Priority(highPriority).Req(largeRes).Obj(),
-		// 	},
-		// 	nodeNames:      []string{"node1", "node2"},
-		// 	registerPlugin: tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
-		// 	// Rules: Node1 has capacity if both victims are removed.
-		// 	blockingRules: []blockingRule{
-		// 		{nodeName: "node1", blockingVictims: []string{"victim-n1-1", "victim-n1-2"}, capacity: 2},
-		// 		{nodeName: "node2", blockingVictims: []string{}, capacity: 0},
-		// 	},
-		// 	// Expected: Node1 nominated. Both victims preempted.
-		// 	want: framework.NewPostFilterResult("Cluster-Scope-pg1", []*v1.Pod{
-		// 		st.MakePod().Name("victim-n1-2").UID("v2").Node("node1").Priority(lowPriority).Req(largeRes).Obj(),
-		// 		st.MakePod().Name("victim-n1-1").UID("v1").Node("node1").Priority(lowPriority).Req(largeRes).Obj(),
-		// 	}),
-		// 	expectedPods:                  []string{"victim-n1-1", "victim-n1-2"},
-		// 	enableWorkloadAwarePreemption: true,
-		// },
-		// {
-		// 	name: "workload: distributed success - gang fits by clearing TWO different nodes (atomic check)",
-		// 	// Preemptor: Gang of 2 High Prio Pods
-		// 	// Requirement: Need 2 slots.
-		// 	preemptor: newPodGroupPreemptor(highPriority,
-		// 		[]*v1.Pod{
-		// 			st.MakePod().Name("gang-p1").UID("gang-p1").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj(),
-		// 			st.MakePod().Name("gang-p2").UID("gang-p2").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj(),
-		// 		}, nil),
-		// 	pods: []*v1.Pod{
-		// 		// Node 1: One victim
-		// 		st.MakePod().Name("victim-n1").UID("v1").Node("node1").Priority(lowPriority).Req(largeRes).Obj(),
-		// 		// Node 2: One victim
-		// 		st.MakePod().Name("victim-n2").UID("v2").Node("node2").Priority(lowPriority).Req(largeRes).Obj(),
-		// 	},
-		// 	nodeNames:      []string{"node1", "node2"},
-		// 	registerPlugin: tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
-		// 	// Rules:
-		// 	// Node1 capacity=1 if victim-n1 removed.
-		// 	// Node2 capacity=1 if victim-n2 removed.
-		// 	// Total Capacity = 1 + 1 = 2 (Fits the gang!)
-		// 	blockingRules: []blockingRule{
-		// 		{nodeName: "node1", blockingVictims: []string{"victim-n1"}, capacity: 1},
-		// 		{nodeName: "node2", blockingVictims: []string{"victim-n2"}, capacity: 1},
-		// 	},
-		// 	want: framework.NewPostFilterResult("Cluster-Scope-pg1", []*v1.Pod{
-		// 		st.MakePod().Name("victim-n2").UID("v2").Node("node2").Priority(lowPriority).Req(largeRes).Obj(),
-		// 		st.MakePod().Name("victim-n1").UID("v1").Node("node1").Priority(lowPriority).Req(largeRes).Obj(),
-		// 	}),
-		// 	expectedPods:                  []string{"victim-n1", "victim-n2"},
-		// 	enableWorkloadAwarePreemption: true,
-		// },
-		// {
-		// 	name: "workload: partial failure - gang needs 2 slots, only 1 node can be cleared",
-		// 	preemptor: newPodGroupPreemptor(highPriority,
-		// 		[]*v1.Pod{
-		// 			st.MakePod().Name("gang-p1").UID("gang-p1").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj(),
-		// 			st.MakePod().Name("gang-p2").UID("gang-p2").WorkloadRef(w1).Priority(highPriority).Req(largeRes).Obj(),
-		// 		}, nil),
-		// 	pods: []*v1.Pod{
-		// 		// Node 1: Cleared by removing low prio victim
-		// 		st.MakePod().Name("victim-n1").UID("v1").Node("node1").Priority(lowPriority).Req(largeRes).Obj(),
-		// 		// Node 2: Blocked by HIGH prio pod (Cannot preempt)
-		// 		st.MakePod().Name("blocker-n2").UID("b2").Node("node2").Priority(highPriority).Req(largeRes).Obj(),
-		// 	},
-		// 	nodeNames:      []string{"node1", "node2"},
-		// 	registerPlugin: tf.RegisterPluginAsExtensions(noderesources.Name, nodeResourcesFitFunc, "Filter", "PreFilter"),
-		// 	// Rules:
-		// 	// Node 1 -> Capacity 1 (if v1 gone)
-		// 	// Node 2 -> Capacity 0 (Cannot remove b2)
-		// 	// Total = 1. Needed = 2. -> FAIL.
-		// 	blockingRules: []blockingRule{
-		// 		{nodeName: "node1", blockingVictims: []string{"victim-n1"}, capacity: 1},
-		// 		{nodeName: "node2", blockingVictims: []string{"blocker-n2"}, capacity: 0},
-		// 	},
-		// 	// Expected: No preemption happens because the gang doesn't fit fully.
-		// 	want:         framework.NewPostFilterResult("", []*v1.Pod{}),
-		// 	expectedPods: nil,
-		// },
 		{
 			name: "workload: atomic victim - single pod preemptor evicts entire gang",
 			// Preemptor: Single High Prio Pod
@@ -3071,7 +2659,7 @@ func TestPreempt(t *testing.T) {
 					if asyncAPICallsEnabled {
 						schedFramework.SetAPICacher(apicache.New(nil, cache))
 					}
-					
+
 					cycleState := framework.NewCycleState()
 					if _, s, _ := schedFramework.RunPreFilterPlugins(ctx, cycleState, test.preemptor); !s.IsSuccess() {
 						t.Errorf("Unexpected preFilterStatus: %v", s)
@@ -3097,7 +2685,7 @@ func TestPreempt(t *testing.T) {
 					for _, n := range nodes {
 						nodeToStatusMap.Set(n.Name, fwk.NewStatus(fwk.Unschedulable))
 					}
-					res, status := pl.Evaluator.Preempt(ctx, cycleState,test.preemptor, nodeToStatusMap)
+					res, status := pl.Evaluator.Preempt(ctx, cycleState, test.preemptor, nodeToStatusMap)
 					if !status.IsSuccess() && !status.IsRejected() {
 						t.Errorf("unexpected error in preemption: %v", status.AsError())
 					}
@@ -3186,14 +2774,94 @@ func TestPreempt(t *testing.T) {
 	}
 }
 
-//TODO: add for PreemptPodGroup
-
 type fakePodActivator struct {
 }
 
 func (f *fakePodActivator) Activate(logger klog.Logger, pods map[string]*v1.Pod) {}
 
+type mockDomain struct {
+	nodes              []fwk.NodeInfo
+	name               string
+	allPossibleVictims []preemption.PreemptionUnit
+}
+
+var _ preemption.Domain = &mockDomain{}
+
+func (d *mockDomain) GetName() string {
+	return d.name
+}
+
+func (d *mockDomain) GetNodes() []fwk.NodeInfo {
+	return d.nodes
+}
+
+func (d *mockDomain) GetAllPossibleVictims() []preemption.PreemptionUnit {
+	return d.allPossibleVictims
+}
+
+func (d *mockDomain) Nodes() []fwk.NodeInfo {
+	return d.nodes
+}
+
+type mockPreemptionUnit struct {
+	pods          []fwk.PodInfo
+	priority      int32
+	affectedNodes map[string]fwk.NodeInfo
+}
+
+var _ preemption.PreemptionUnit = &mockPreemptionUnit{}
+
+func (m *mockPreemptionUnit) Pods() []fwk.PodInfo {
+	return m.pods
+}
+
+func (m *mockPreemptionUnit) Priority() int32 {
+	return m.priority
+}
+
+func (m *mockPreemptionUnit) AffectedNodes() map[string]fwk.NodeInfo {
+	return m.affectedNodes
+}
+
+func newSingleDomainForAllNodes(preemptor preemption.Preemptor, potentialNodes []fwk.NodeInfo, allPossibleVictims []preemption.PreemptionUnit) preemption.Domain {
+	podGroupName := preemptor.GetRepresentativePod().Spec.WorkloadRef.PodGroup
+	domainName := fmt.Sprintf("Cluster-Scope-%s", podGroupName)
+
+	return &mockDomain{
+		nodes:              potentialNodes,
+		name:               domainName,
+		allPossibleVictims: allPossibleVictims,
+	}
+}
+
+func newDomain(name string, nodes []fwk.NodeInfo, victims []preemption.PreemptionUnit) preemption.Domain {
+	return &mockDomain{
+		nodes:              nodes,
+		name:               name,
+		allPossibleVictims: victims,
+	}
+}
+
+func newPreemptionUnit(pods []fwk.PodInfo, priority int32, nodeInfos []fwk.NodeInfo) preemption.PreemptionUnit {
+	nodes := make(map[string]fwk.NodeInfo)
+	for _, node := range nodeInfos {
+		nodes[node.Node().Name] = node
+	}
+
+	return &mockPreemptionUnit{
+		affectedNodes: nodes,
+		priority:      priority,
+		pods:          pods,
+	}
+}
+
 func TestSelectVictimsOnDomain(t *testing.T) {
+	type preemptionUnitTemplate struct {
+		pods          sets.Set[string]
+		priority      int32
+		affectedNodes sets.Set[string]
+	}
+
 	tests := []struct {
 		name                          string
 		nodeNames                     []string
@@ -3205,6 +2873,7 @@ func TestSelectVictimsOnDomain(t *testing.T) {
 		expectedPods                  [][]string
 		expectedNumViolatingVictim    []int
 		expectedStatus                []*fwk.Status
+		preemptionUnitTemplates       []preemptionUnitTemplate
 	}{
 		{
 			name:      "Basic: Preempt single lower priority pod",
@@ -3308,6 +2977,9 @@ func TestSelectVictimsOnDomain(t *testing.T) {
 				st.MakePod().Name("g1-1").UID("g1").Node("node1").WorkloadRef(&v1.WorkloadReference{PodGroup: "wg1"}).Priority(lowPriority).Obj(),
 				st.MakePod().Name("g1-2").UID("g2").Node("node1").WorkloadRef(&v1.WorkloadReference{PodGroup: "wg1"}).Priority(lowPriority).Obj(),
 			},
+			preemptionUnitTemplates: []preemptionUnitTemplate{
+				{pods: sets.New("g1-1", "g1-2"), priority: lowPriority, affectedNodes: sets.New("node1")},
+			},
 			preemptor: preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Obj(), framework.NewCycleState()),
 			blockingRules: []blockingRule{
 				{nodeName: "node1", blockingVictims: []string{"g1-1", "g1-2"}, capacity: 1},
@@ -3324,6 +2996,10 @@ func TestSelectVictimsOnDomain(t *testing.T) {
 				st.MakePod().Name("p1").UID("p1").Node("node1").Priority(lowPriority).Obj(),
 				st.MakePod().Name("g1-1").UID("g1").Node("node1").WorkloadRef(&v1.WorkloadReference{PodGroup: "wg1"}).Priority(lowPriority).Obj(),
 				st.MakePod().Name("g1-2").UID("g2").Node("node1").WorkloadRef(&v1.WorkloadReference{PodGroup: "wg1"}).Priority(lowPriority).Obj(),
+			},
+			preemptionUnitTemplates: []preemptionUnitTemplate{
+				{pods: sets.New("p1"), priority: lowPriority, affectedNodes: sets.New("node1")},
+				{pods: sets.New("g1-1", "g1-2"), priority: lowPriority, affectedNodes: sets.New("node1")},
 			},
 			preemptor: preemption.NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Obj(), framework.NewCycleState()),
 			blockingRules: []blockingRule{
@@ -3343,6 +3019,11 @@ func TestSelectVictimsOnDomain(t *testing.T) {
 				st.MakePod().Name("p2").UID("p2").Node("node2").Priority(lowPriority).Obj(),
 				st.MakePod().Name("g1-1").UID("g1").Node("node1").WorkloadRef(&v1.WorkloadReference{PodGroup: "wg1"}).Priority(lowPriority).Obj(),
 				st.MakePod().Name("g1-2").UID("g2").Node("node1").WorkloadRef(&v1.WorkloadReference{PodGroup: "wg1"}).Priority(lowPriority).Obj(),
+			},
+			preemptionUnitTemplates: []preemptionUnitTemplate{
+				{pods: sets.New("p1"), priority: midPriority, affectedNodes: sets.New("node1")},
+				{pods: sets.New("p2"), priority: lowPriority, affectedNodes: sets.New("node2")},
+				{pods: sets.New("g1-1", "g1-2"), priority: lowPriority, affectedNodes: sets.New("node1")},
 			},
 			preemptor: newPodGroupPreemptor(highPriority, []*v1.Pod{
 				st.MakePod().Name("p").UID("p1").WorkloadRef(&v1.WorkloadReference{PodGroup: "wg1"}).Priority(highPriority).Obj(),
@@ -3458,7 +3139,54 @@ func TestSelectVictimsOnDomain(t *testing.T) {
 			}
 			pl.SimulatePodScheduling = getMockCanPlacePodsFunc(tt.blockingRules)
 
-			domains := preemption.NewDomainsForTest(*pl.Evaluator, tt.preemptor, nodeInfos, tt.enableWorkloadAwarePreemption)
+			var domains []preemption.Domain
+			if tt.enableWorkloadAwarePreemption {
+				allPods := append(preemptorPods, tt.initPods...)
+				var allPossibleVictims []preemption.PreemptionUnit
+				for _, template := range tt.preemptionUnitTemplates {
+					var relatedNodes []fwk.NodeInfo
+					var relatedPods []fwk.PodInfo
+					for _, node := range nodeInfos {
+						if template.affectedNodes.Has(node.Node().Name) {
+							relatedNodes = append(relatedNodes, node)
+						}
+					}
+					for _, pod := range allPods {
+						if template.pods.Has(pod.Name) {
+							podInfo, err := framework.NewPodInfo(pod)
+							if err != nil {
+								t.Fatal(err)
+							}
+							relatedPods = append(relatedPods, podInfo)
+						}
+					}
+					allPossibleVictims = append(allPossibleVictims, newPreemptionUnit(
+						relatedPods,
+						template.priority,
+						relatedNodes,
+					))
+				}
+				if tt.preemptor.IsPodGroup() {
+					domains = []preemption.Domain{newSingleDomainForAllNodes(tt.preemptor, nodeInfos, allPossibleVictims)}
+				} else {
+					for _, node := range nodeInfos {
+						nodes := []fwk.NodeInfo{node}
+						domains = append(domains, newDomain(node.Node().Name, nodes, allPossibleVictims))
+					}
+				}
+			} else {
+				for _, node := range nodeInfos {
+					var victims []preemption.PreemptionUnit
+					for _, pod := range node.GetPods() {
+						victims = append(victims, newPreemptionUnit(
+							[]fwk.PodInfo{pod},
+							corev1helpers.PodPriority(pod.GetPod()),
+							[]fwk.NodeInfo{node},
+						))
+					}
+					domains = append(domains, newDomain(node.Node().Name, []fwk.NodeInfo{node}, victims))
+				}
+			}
 
 			for i, domain := range domains {
 				t.Logf("Checking Domain: %s", domain.GetName())

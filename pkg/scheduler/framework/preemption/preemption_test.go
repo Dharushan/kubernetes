@@ -51,7 +51,6 @@ import (
 
 var (
 	w1 = &v1.WorkloadReference{PodGroup: "pg1"}
-	w2 = &v1.WorkloadReference{PodGroup: "pg2"}
 
 	midPriority, highPriority = int32(100), int32(1000)
 
@@ -138,20 +137,11 @@ func (pl *FakePreemptionScorePostFilterPlugin) OrderedScoreFuncs(ctx context.Con
 	}
 }
 
-func newPodGroupPreemptor(priority int32, members []*v1.Pod, policy *v1.PreemptionPolicy) Preemptor {
-	return &preemptor{
-		priority:         priority,
-		pods:             members,
-		isPodGroup:       true,
-		preemptionPolicy: policy,
-	}
-}
-
 func TestDryRunPreemption(t *testing.T) {
 	tests := []struct {
 		name                    string
 		nodes                   []*v1.Node
-		preemptors              []Preemptor
+		preemptors              []*v1.Pod
 		initPods                []*v1.Pod
 		numViolatingVictim      int
 		expected                [][]Candidate
@@ -163,8 +153,8 @@ func TestDryRunPreemption(t *testing.T) {
 				st.MakeNode().Name("node1").Capacity(veryLargeRes).Obj(),
 				st.MakeNode().Name("node2").Capacity(veryLargeRes).Obj(),
 			},
-			preemptors: []Preemptor{
-				NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(highPriority).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1").UID("p1").Node("node1").Priority(midPriority).Obj(),
@@ -193,8 +183,8 @@ func TestDryRunPreemption(t *testing.T) {
 				st.MakeNode().Name("node1").Capacity(veryLargeRes).Obj(),
 				st.MakeNode().Name("node2").Capacity(veryLargeRes).Obj(),
 			},
-			preemptors: []Preemptor{
-				NewPodPreemptor(st.MakePod().Name("p").UID("p").Priority(highPriority).Obj(), framework.NewCycleState()),
+			preemptors: []*v1.Pod{
+				st.MakePod().Name("p").UID("p").Priority(highPriority).Obj(),
 			},
 			initPods: []*v1.Pod{
 				st.MakePod().Name("p1").UID("p1").Node("node1").Priority(midPriority).Obj(),
@@ -220,106 +210,6 @@ func TestDryRunPreemption(t *testing.T) {
 				},
 			},
 		},
-		{
-			name: "pod group as preemptor and whole cluster as domain",
-			nodes: []*v1.Node{
-				st.MakeNode().Name("node1").Capacity(veryLargeRes).Obj(),
-				st.MakeNode().Name("node2").Capacity(veryLargeRes).Obj(),
-			},
-			preemptors: []Preemptor{
-				newPodGroupPreemptor(highPriority,
-					[]*v1.Pod{
-						st.MakePod().Name("pr1").UID("pr1").WorkloadRef(w1).Priority(highPriority).Obj(),
-						st.MakePod().Name("pr2").UID("pr2").WorkloadRef(w1).Priority(highPriority).Obj(),
-					}, nil),
-			},
-			initPods: []*v1.Pod{
-				st.MakePod().Name("p1").UID("p1").Node("node1").Priority(midPriority).Obj(),
-				st.MakePod().Name("p2").UID("p2").Node("node2").Priority(midPriority).Obj(),
-			},
-			numViolatingVictim: 0,
-			expected: [][]Candidate{
-				{
-					&candidate{
-						victims: &extenderv1.Victims{
-							Pods: []*v1.Pod{
-								st.MakePod().Name("p1").UID("p1").Node("node1").Priority(midPriority).Obj(),
-								st.MakePod().Name("p2").UID("p2").Node("node2").Priority(midPriority).Obj(),
-							},
-						},
-						name: "Cluster-Scope-pg1",
-					},
-				},
-			},
-			workloadAwarePreemption: true,
-		},
-		{
-			name: "pod group as preemptor and whole cluster as domain and has pod group for preempion",
-			nodes: []*v1.Node{
-				st.MakeNode().Name("node1").Capacity(veryLargeRes).Obj(),
-				st.MakeNode().Name("node2").Capacity(veryLargeRes).Obj(),
-			},
-			preemptors: []Preemptor{
-				newPodGroupPreemptor(highPriority,
-					[]*v1.Pod{
-						st.MakePod().Name("pr1").UID("pr1").WorkloadRef(w1).Priority(highPriority).Obj(),
-						st.MakePod().Name("pr2").UID("pr2").WorkloadRef(w1).Priority(highPriority).Obj(),
-					}, nil),
-			},
-			initPods: []*v1.Pod{
-				st.MakePod().Name("p1").UID("p1").Node("node1").Priority(midPriority).Obj(),
-				st.MakePod().Name("p2").UID("p2").Node("node2").Priority(midPriority).Obj(),
-			},
-			numViolatingVictim: 0,
-			expected: [][]Candidate{
-				{
-					&candidate{
-						victims: &extenderv1.Victims{
-							Pods: []*v1.Pod{
-								st.MakePod().Name("p1").UID("p1").Node("node1").Priority(midPriority).Obj(),
-								st.MakePod().Name("p2").UID("p2").Node("node2").Priority(midPriority).Obj(),
-							},
-						},
-						name: "Cluster-Scope-pg1",
-					},
-				},
-			},
-			workloadAwarePreemption: true,
-		},
-		{
-			name: "pod group as preemptor and whole cluster as domain with pod group victim",
-			nodes: []*v1.Node{
-				st.MakeNode().Name("node1").Capacity(veryLargeRes).Obj(),
-				st.MakeNode().Name("node2").Capacity(veryLargeRes).Obj(),
-			},
-			preemptors: []Preemptor{
-				newPodGroupPreemptor(highPriority,
-					[]*v1.Pod{
-						st.MakePod().Name("pr1").UID("pr1").WorkloadRef(w1).Priority(highPriority).Obj(),
-						st.MakePod().Name("pr2").UID("pr2").WorkloadRef(w1).Priority(highPriority).Obj(),
-					}, nil),
-			},
-			initPods: []*v1.Pod{
-				// Victim PodGroup (Workload w2) spread across nodes
-				st.MakePod().Name("p1").UID("p1").Node("node1").WorkloadRef(w2).Priority(midPriority).Obj(),
-				st.MakePod().Name("p2").UID("p2").Node("node2").WorkloadRef(w2).Priority(midPriority).Obj(),
-			},
-			numViolatingVictim: 0,
-			expected: [][]Candidate{
-				{
-					&candidate{
-						victims: &extenderv1.Victims{
-							Pods: []*v1.Pod{
-								st.MakePod().Name("p1").UID("p1").Node("node1").WorkloadRef(w2).Priority(midPriority).Obj(),
-								st.MakePod().Name("p2").UID("p2").Node("node2").WorkloadRef(w2).Priority(midPriority).Obj(),
-							},
-						},
-						name: "Cluster-Scope-pg1",
-					},
-				},
-			},
-			workloadAwarePreemption: true,
-		},
 	}
 
 	for _, tt := range tests {
@@ -330,12 +220,8 @@ func TestDryRunPreemption(t *testing.T) {
 				tf.RegisterBindPlugin(defaultbinder.Name, defaultbinder.New),
 			)
 			var objs []runtime.Object
-			var preemptorPods []*v1.Pod
-			for _, preemptor := range tt.preemptors {
-				preemptorPods = append(preemptorPods, preemptor.Members()...)
-			}
 
-			for _, p := range append(preemptorPods, tt.initPods...) {
+			for _, p := range append(tt.preemptors, tt.initPods...) {
 				objs = append(objs, p)
 			}
 
@@ -352,7 +238,7 @@ func TestDryRunPreemption(t *testing.T) {
 				frameworkruntime.WithPodNominator(internalqueue.NewSchedulingQueue(nil, informerFactory)),
 				frameworkruntime.WithInformerFactory(informerFactory),
 				frameworkruntime.WithParallelism(parallelism),
-				frameworkruntime.WithSnapshotSharedLister(internalcache.NewSnapshot(preemptorPods, tt.nodes)),
+				frameworkruntime.WithSnapshotSharedLister(internalcache.NewSnapshot(tt.preemptors, tt.nodes)),
 				frameworkruntime.WithLogger(logger),
 			)
 			if err != nil {
@@ -373,13 +259,14 @@ func TestDryRunPreemption(t *testing.T) {
 			fakePostPlugin := &FakePostFilterPlugin{numViolatingVictim: tt.numViolatingVictim}
 
 			for cycle, preemptor := range tt.preemptors {
+				state := framework.NewCycleState()
 				pe := Evaluator{
 					PluginName:                    "FakePostFilter",
 					Handler:                       fwk,
 					Interface:                     fakePostPlugin,
 					enableWorkloadAwarePreemption: tt.workloadAwarePreemption,
 				}
-				got, _, _ := pe.DryRunPreemption(ctx, preemptor, NewDomainsForTest(pe, preemptor, nodeInfos, tt.workloadAwarePreemption), nil, 0, int32(len(nodeInfos)))
+				got, _, _ := pe.DryRunPreemption(ctx, state, preemptor, nodeInfos, nil, 0, int32(len(nodeInfos)))
 				// Sort the values (inner victims) and the candidate itself (by its NominatedNodeName).
 				for i := range got {
 					victims := got[i].Victims().Pods
@@ -400,22 +287,17 @@ func TestDryRunPreemption(t *testing.T) {
 
 func TestSelectCandidate(t *testing.T) {
 	tests := []struct {
-		name                    string
-		nodeNames               []string
-		preemptors              []Preemptor
-		initPods                []*v1.Pod
-		expected                string
-		workloadAwarePreemption bool
+		name      string
+		nodeNames []string
+		pod       *v1.Pod
+		testPods  []*v1.Pod
+		expected  string
 	}{
 		{
 			name:      "pod has different number of containers on each node",
 			nodeNames: []string{"node1", "node2", "node3"},
-			preemptors: []Preemptor{
-				NewPodPreemptor(
-					st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(),
-					framework.NewCycleState()),
-			},
-			initPods: []*v1.Pod{
+			pod:       st.MakePod().Name("p").UID("p").Priority(highPriority).Req(veryLargeRes).Obj(),
+			testPods: []*v1.Pod{
 				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Priority(midPriority).Containers([]v1.Container{
 					st.MakeContainer().Name("container1").Obj(),
 					st.MakeContainer().Name("container2").Obj(),
@@ -431,35 +313,6 @@ func TestSelectCandidate(t *testing.T) {
 			},
 			expected: "node2",
 		},
-		{
-			name:      "group of pods as preemptor and whole cluster as domain",
-			nodeNames: []string{"node1", "node2", "node3"},
-			preemptors: []Preemptor{
-				newPodGroupPreemptor(
-					highPriority,
-					[]*v1.Pod{
-						st.MakePod().Name("pr1").UID("pr1").WorkloadRef(w1).Priority(highPriority).Req(veryLargeRes).Obj(),
-						st.MakePod().Name("pr2").UID("pr2").WorkloadRef(w1).Priority(highPriority).Req(veryLargeRes).Obj()},
-					nil,
-				),
-			},
-			initPods: []*v1.Pod{
-				st.MakePod().Name("p1.1").UID("p1.1").Node("node1").Priority(midPriority).Containers([]v1.Container{
-					st.MakeContainer().Name("container1").Obj(),
-					st.MakeContainer().Name("container2").Obj(),
-				}).Obj(),
-				st.MakePod().Name("p2.1").UID("p2.1").Node("node2").Priority(midPriority).Containers([]v1.Container{
-					st.MakeContainer().Name("container1").Obj(),
-				}).Obj(),
-				st.MakePod().Name("p3.1").UID("p3.1").Node("node3").Priority(midPriority).Containers([]v1.Container{
-					st.MakeContainer().Name("container1").Obj(),
-					st.MakeContainer().Name("container2").Obj(),
-					st.MakeContainer().Name("container3").Obj(),
-				}).Obj(),
-			},
-			workloadAwarePreemption: true,
-			expected:                "Cluster-Scope-pg1",
-		},
 	}
 
 	for _, tt := range tests {
@@ -474,18 +327,12 @@ func TestSelectCandidate(t *testing.T) {
 				tf.RegisterBindPlugin(defaultbinder.Name, defaultbinder.New),
 			)
 			var objs []runtime.Object
-			for _, pod := range tt.initPods {
-				objs = append(objs, pod)
-			}
-			var preemptorPods []*v1.Pod
-			for _, preemptor := range tt.preemptors {
-				preemptorPods = append(preemptorPods, preemptor.Members()...)
-			}
-			for _, pod := range preemptorPods {
+			objs = append(objs, tt.pod)
+			for _, pod := range tt.testPods {
 				objs = append(objs, pod)
 			}
 			informerFactory := informers.NewSharedInformerFactory(clientsetfake.NewClientset(objs...), 0)
-			snapshot := internalcache.NewSnapshot(tt.initPods, nodes)
+			snapshot := internalcache.NewSnapshot(tt.testPods, nodes)
 			ctx, cancel := context.WithCancel(ctx)
 			defer cancel()
 			fwk, err := tf.NewFramework(
@@ -502,12 +349,9 @@ func TestSelectCandidate(t *testing.T) {
 
 			state := framework.NewCycleState()
 			// Some tests rely on PreFilter plugin to compute its CycleState.
-			for _, pod := range preemptorPods {
-				if _, status, _ := fwk.RunPreFilterPlugins(ctx, state, pod); !status.IsSuccess() {
-					t.Errorf("Unexpected PreFilter Status: %v", status)
-				}
+			if _, status, _ := fwk.RunPreFilterPlugins(ctx, state, tt.pod); !status.IsSuccess() {
+				t.Errorf("Unexpected PreFilter Status: %v", status)
 			}
-
 			nodeInfos, err := snapshot.NodeInfos().List()
 			if err != nil {
 				t.Fatal(err)
@@ -515,14 +359,14 @@ func TestSelectCandidate(t *testing.T) {
 
 			fakePreemptionScorePostFilterPlugin := &FakePreemptionScorePostFilterPlugin{}
 
-			for _, preemptor := range tt.preemptors {
+			for _, pod := range tt.testPods {
+				state := framework.NewCycleState()
 				pe := Evaluator{
-					PluginName:                    "FakePreemptionScorePostFilter",
-					Handler:                       fwk,
-					Interface:                     fakePreemptionScorePostFilterPlugin,
-					enableWorkloadAwarePreemption: tt.workloadAwarePreemption,
+					PluginName: "FakePreemptionScorePostFilter",
+					Handler:    fwk,
+					Interface:  fakePreemptionScorePostFilterPlugin,
 				}
-				candidates, _, _ := pe.DryRunPreemption(ctx, preemptor, NewDomainsForTest(pe, preemptor, nodeInfos, tt.workloadAwarePreemption), nil, 0, int32(len(nodeInfos)))
+				candidates, _, _ := pe.DryRunPreemption(ctx, state, pod, nodeInfos, nil, 0, int32(len(nodeInfos)))
 				s := pe.SelectCandidate(ctx, candidates)
 				if s == nil || len(s.Name()) == 0 {
 					t.Errorf("expect any node in %v, but no candidate selected", tt.expected)
@@ -631,10 +475,10 @@ func TestCallExtenders(t *testing.T) {
 	var (
 		node1Name            = "node1"
 		defaultSchedulerName = "default-scheduler"
-		singlePreemptor      = NewPodPreemptor(st.MakePod().Name("preemptor").UID("preemptor").
+		preemptor            = st.MakePod().Name("preemptor").UID("preemptor").
 					SchedulerName(defaultSchedulerName).Priority(highPriority).
 					Containers([]v1.Container{st.MakeContainer().Name("container1").Obj()}).
-					Obj(), framework.NewCycleState())
+					Obj()
 		victim = st.MakePod().Name("victim").UID("victim").
 			Node(node1Name).SchedulerName(defaultSchedulerName).Priority(midPriority).
 			Containers([]v1.Container{st.MakeContainer().Name("container1").Obj()}).
@@ -748,8 +592,7 @@ func TestCallExtenders(t *testing.T) {
 				tf.RegisterBindPlugin(defaultbinder.Name, defaultbinder.New),
 			)
 			var objs []runtime.Object
-			singlePreemptorPod := singlePreemptor.GetRepresentativePod()
-			objs = append(objs, singlePreemptorPod)
+			objs = append(objs, preemptor)
 			cs := clientsetfake.NewClientset(objs...)
 			informerFactory := informers.NewSharedInformerFactory(cs, 0)
 			apiDispatcher := apidispatcher.New(cs, 16, apicalls.Relevances)
@@ -764,7 +607,7 @@ func TestCallExtenders(t *testing.T) {
 				frameworkruntime.WithLogger(logger),
 				frameworkruntime.WithExtenders(tt.extenders),
 				frameworkruntime.WithInformerFactory(informerFactory),
-				frameworkruntime.WithSnapshotSharedLister(internalcache.NewSnapshot([]*v1.Pod{singlePreemptorPod}, nodes)),
+				frameworkruntime.WithSnapshotSharedLister(internalcache.NewSnapshot([]*v1.Pod{preemptor}, nodes)),
 				frameworkruntime.WithPodNominator(internalqueue.NewSchedulingQueue(nil, informerFactory)),
 			)
 			if err != nil {
@@ -781,7 +624,7 @@ func TestCallExtenders(t *testing.T) {
 				Handler:    fwk,
 				Interface:  fakePreemptionScorePostFilterPlugin,
 			}
-			gotCandidates, status := pe.callExtenders(logger, singlePreemptor, tt.candidates)
+			gotCandidates, status := pe.callExtenders(logger, preemptor, tt.candidates)
 			if (tt.wantStatus == nil) != (status == nil) || status.Code() != tt.wantStatus.Code() {
 				t.Errorf("callExtenders() status mismatch. got: %v, want: %v", status, tt.wantStatus)
 			}

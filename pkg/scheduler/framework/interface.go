@@ -301,13 +301,3 @@ func NewPostFilterResult(nodeName string, victims []*v1.Pod) *fwk.PostFilterResu
 func NewPostFilterResultWithNominatedNode(nodeName string) *fwk.PostFilterResult {
 	return NewPostFilterResult(nodeName, nil)
 }
-
-func NewPodGroupPostFilterResult(domainName string, nodeNames []string, victims []*v1.Pod) *fwk.PodGroupPostFilterResult {
-	return &fwk.PodGroupPostFilterResult{
-		DomainInfo: &fwk.DomainInfo{
-			DomainName: domainName,
-			NodeNames:  nodeNames,
-		},
-		Victims: victims,
-	}
-}

@@ -23,7 +23,6 @@ import (
 	corev1helpers "k8s.io/component-helpers/scheduling/corev1"
 	extenderv1 "k8s.io/kube-scheduler/extender/v1"
 	fwk "k8s.io/kube-scheduler/framework"
-	"k8s.io/kubernetes/pkg/scheduler/framework"
 )
 
 // Preemptor abstracts the entity that initiates preemption.
@@ -42,14 +41,6 @@ type Preemptor interface {
 	// For a single Pod preemptor, this returns a slice containing only that Pod.
 	// For a PodGroup, this returns all Pods in the group.
 	Members() []*v1.Pod
-
-	// IsEligibleToPreemptOthers checks if the preemptor is allowed to preempt other Pods.
-	// This typically validates the PreemptionPolicy (e.g., returning false if the policy is "Never").
-	IsEligibleToPreemptOthers() bool
-
-	// SupportExtenders indicates whether this preemptor type supports the execution
-	// of scheduler extenders during the preemption cycle.
-	SupportExtenders() bool
 
 	// GetNamespace returns the namespace of the preemptor.
 	GetNamespace() string
@@ -95,16 +86,6 @@ func NewPodPreemptor(p *v1.Pod, state fwk.CycleState) Preemptor {
 	}
 }
 
-func NewPodGroupPreemptor(podGroup *framework.PodGroupInfo, states []fwk.CycleState) Preemptor {
-	return &preemptor{
-		priority:         0, // TODO: PodGroupInfo will contain PodGroup instead of WorkloadRef, PodGroup will have priority (waiting for merging that changes)
-		pods:            	podGroup.UnscheduledPods,
-		preemptionPolicy: nil, // TODO: PodGroupInfo will contain PodGroup instead of WorkloadRef, PodGroup will have preemptionPolicy (waiting for merging that changes)
-		isPodGroup:       true,
-		states:           states,
-	}
-}
-
 func (p *preemptor) Priority() int32 {
 	return p.priority
 }
@@ -134,14 +115,6 @@ func (p *preemptor) Snapshot() Preemptor {
 		isPodGroup:       p.isPodGroup,
 		states:           newStates,
 	}
-}
-
-func (p *preemptor) IsEligibleToPreemptOthers() bool {
-	return p.preemptionPolicy == nil || *p.preemptionPolicy != v1.PreemptNever
-}
-
-func (p *preemptor) SupportExtenders() bool {
-	return !p.isPodGroup
 }
 
 func (p *preemptor) GetNamespace() string {
@@ -199,16 +172,11 @@ type Domain interface {
 	Nodes() []fwk.NodeInfo
 
 	// GetAllPossibleVictims returns all potential victims (PreemptionUnits) running within this domain. (single Pod or a PodGroup)
-	GetAllPossibleVictims(nodeInfoLister fwk.NodeInfoLister) []PreemptionUnit
+	GetAllPossibleVictims() []PreemptionUnit
 
 	// GetName returns a unique identifier or name for the domain.
 	// This is primarily used for logging and debugging purposes.
 	GetName() string
-
-	// Snapshot creates a deep copy of the Domain.
-	// This allows the preemption logic to perform dry-run simulations (adding/removing victims)
-	// without mutating the actual scheduler state until a final decision is made.
-	Snapshot() Domain
 }
 
 type domain struct {
@@ -222,48 +190,8 @@ func (d *domain) Nodes() []fwk.NodeInfo {
 	return d.nodes
 }
 
-func (d *domain) GetAllPossibleVictims(nodeInfoLister fwk.NodeInfoLister) []PreemptionUnit {
+func (d *domain) GetAllPossibleVictims() []PreemptionUnit {
 	return d.allPossibleVictims
-}
-
-func (d *domain) Snapshot() Domain {
-	nodeSnapshotMap := make(map[string]fwk.NodeInfo, len(d.nodes))
-	snapshotNodes := make([]fwk.NodeInfo, 0, len(d.nodes))
-
-	for _, node := range d.nodes {
-		copy := node.Snapshot()
-		snapshotNodes = append(snapshotNodes, copy)
-		nodeSnapshotMap[node.Node().Name] = copy
-	}
-
-	allPossibleVictims := make([]PreemptionUnit, 0, len(d.allPossibleVictims))
-	for _, v := range d.allPossibleVictims {
-		var victimNodeInfos []fwk.NodeInfo
-		for _, node := range v.AffectedNodes() {
-			nodeName := node.Node().Name
-
-			if existingCopy, ok := nodeSnapshotMap[nodeName]; ok {
-				// Point to the existing snapshot
-				victimNodeInfos = append(victimNodeInfos, existingCopy)
-			} else {
-				// Edge Case: The victim resides on a node that isn't part of the
-				// domain's primary node list (e.g., cross-node preemption scope).
-				// We must snapshot it independently to ensure we don't mutate the original.
-				outsideDomainNodeCopy := node.Snapshot()
-				victimNodeInfos = append(victimNodeInfos, outsideDomainNodeCopy)
-
-				// Cache it in case another victim needs this same orphan node
-				nodeSnapshotMap[nodeName] = outsideDomainNodeCopy
-			}
-		}
-		allPossibleVictims = append(allPossibleVictims, newPreemptionUnit(v.Pods(), v.Priority(), victimNodeInfos))
-	}
-
-	return &domain{
-		nodes:              snapshotNodes,
-		name:               d.name,
-		allPossibleVictims: allPossibleVictims,
-	}
 }
 
 func (d *domain) GetName() string {
@@ -279,10 +207,6 @@ type PreemptionUnit interface {
 	// For a PodGroup, this is typically the priority of the PodGroup (or its members).
 	Priority() int32
 
-	// IsPodGroup returns true if the unit represents a collective pod group
-	// that must be preempted atomically, or false if it is a single Pod.
-	IsPodGroup() bool
-
 	// AffectedNodes returns a map of Node names to NodeInfo for all nodes
 	// where members of this preemption unit are currently running.
 	// This allows the preemption logic to identify the blast radius of evicting this unit.
@@ -297,8 +221,7 @@ type preemptionUnit struct {
 	PreemptionUnit
 	pods          []fwk.PodInfo
 	priority      int32
-	affectedNodes map[string]fwk.NodeInfo //TODO: should I store that here?
-	isPodGroup    bool
+	affectedNodes map[string]fwk.NodeInfo
 }
 
 func newPreemptionUnit(pods []fwk.PodInfo, priority int32, nodeInfos []fwk.NodeInfo) PreemptionUnit {
@@ -310,7 +233,6 @@ func newPreemptionUnit(pods []fwk.PodInfo, priority int32, nodeInfos []fwk.NodeI
 	return &preemptionUnit{
 		affectedNodes: nodes,
 		priority:      priority,
-		isPodGroup:    pods[0].GetPod().Spec.WorkloadRef != nil,
 		pods:          pods,
 	}
 }
@@ -321,10 +243,6 @@ func (pu *preemptionUnit) Pods() []fwk.PodInfo {
 
 func (pu *preemptionUnit) Priority() int32 {
 	return pu.priority
-}
-
-func (pu *preemptionUnit) IsPodGroup() bool {
-	return pu.isPodGroup
 }
 
 func (pu *preemptionUnit) AffectedNodes() map[string]fwk.NodeInfo {
@@ -338,14 +256,11 @@ type Candidate interface {
 	Victims() *extenderv1.Victims
 	// Name returns the target domain(for pod group)/node name where the preemptor gets nominated to run.
 	Name() string
-	// GetNodes returns name of nodes where victims would be preempted
-	GetNodes() []string
 }
 
 type candidate struct {
 	victims *extenderv1.Victims
 	name    string
-	nodes   []string
 }
 
 // Victims returns s.victims.
@@ -356,30 +271,6 @@ func (s *candidate) Victims() *extenderv1.Victims {
 // Name returns s.name.
 func (s *candidate) Name() string {
 	return s.name
-}
-
-// GetNodes returns the unique names of all nodes where the victims of this candidate are currently running.
-// This identifies the set of nodes that would be affected if this candidate is chosen for preemption.
-func (s *candidate) GetNodes() []string {
-	if s.nodes == nil {
-		uniqueNames := make(map[string]bool)
-
-		for _, pod := range s.Victims().Pods {
-			uniqueNames[pod.Spec.NodeName] = true
-		}
-
-		res := make([]string, 0, len(uniqueNames))
-		for name := range uniqueNames {
-			res = append(res, name)
-		}
-
-		s.nodes = res
-	}
-
-	result := make([]string, len(s.nodes))
-	copy(result, s.nodes)
-
-	return result
 }
 
 type candidateList struct {
