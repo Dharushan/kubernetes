@@ -346,6 +346,10 @@ var (
 	// Used in combination with user namespaces
 	ProcMountType = framework.WithFeature(framework.ValidFeatures.Add("ProcMountType"))
 
+	// Owner: sig-node
+	// Testing kubelet PSI node condition for feature control.
+	PSINodeCondition = framework.WithFeature(framework.ValidFeatures.Add("PSINodeCondition"))
+
 	// TODO: document the feature (owning SIG, when to use this feature for a test)
 	Reboot = framework.WithFeature(framework.ValidFeatures.Add("Reboot"))
 

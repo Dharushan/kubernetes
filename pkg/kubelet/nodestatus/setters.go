@@ -749,3 +749,57 @@ func VolumesInUse(syncedFunc func() bool, // typically Kubelet.volumeManager.Rec
 		return nil
 	}
 }
+
+// PSICondition returns a Setter that updates a PSI-based condition on the node.
+func PSICondition(nowFunc func() time.Time, // typically Kubelet.clock.Now
+	conditionType v1.NodeConditionType,
+	pressureFunc func() bool,
+	recordEventFunc func(logger klog.Logger, eventType, event string), // typically Kubelet.recordNodeStatusEvent
+) Setter {
+	return func(ctx context.Context, node *v1.Node) error {
+		logger := klog.FromContext(ctx)
+		currentTime := metav1.NewTime(nowFunc())
+		var condition *v1.NodeCondition
+
+		// Check if condition already exists and if it does, just pick it up for update.
+		for i := range node.Status.Conditions {
+			if node.Status.Conditions[i].Type == conditionType {
+				condition = &node.Status.Conditions[i]
+			}
+		}
+
+		newCondition := false
+		// If the condition doesn't exist, create one
+		if condition == nil {
+			condition = &v1.NodeCondition{
+				Type:   conditionType,
+				Status: v1.ConditionUnknown,
+			}
+			newCondition = true
+		}
+
+		// Update the heartbeat time
+		condition.LastHeartbeatTime = currentTime
+
+		if pressureFunc() {
+			if condition.Status != v1.ConditionTrue {
+				condition.Status = v1.ConditionTrue
+				condition.Reason = fmt.Sprintf("KubeletHas%s", conditionType)
+				condition.Message = fmt.Sprintf("kubelet has %s", conditionType)
+				condition.LastTransitionTime = currentTime
+				recordEventFunc(logger, v1.EventTypeNormal, fmt.Sprintf("NodeHas%s", conditionType))
+			}
+		} else if condition.Status != v1.ConditionFalse {
+			condition.Status = v1.ConditionFalse
+			condition.Reason = fmt.Sprintf("KubeletHasNo%s", conditionType)
+			condition.Message = fmt.Sprintf("kubelet has no %s", conditionType)
+			condition.LastTransitionTime = currentTime
+			recordEventFunc(logger, v1.EventTypeNormal, fmt.Sprintf("NodeHasNo%s", conditionType))
+		}
+
+		if newCondition {
+			node.Status.Conditions = append(node.Status.Conditions, *condition)
+		}
+		return nil
+	}
+}

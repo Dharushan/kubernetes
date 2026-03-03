@@ -735,6 +735,13 @@ const (
 	// similar to how `metadata.annotations` behaves.
 	PodTopologyLabelsAdmission featuregate.Feature = "PodTopologyLabelsAdmission"
 
+	// owner: @roycaihw
+	// kep: https://kep.k8s.io/5394
+	// alpha: v1.36
+	//
+	// Enables kubelet to report node conditions based on PSI (Pressure Stall Information)
+	PSINodeCondition featuregate.Feature = "PSINodeCondition"
+
 	// owner: @seans3
 	// kep: http://kep.k8s.io/4006
 	//
@@ -1642,6 +1649,10 @@ var defaultVersionedKubernetesFeatureGates = map[featuregate.Feature]featuregate
 	PodTopologyLabelsAdmission: {
 		{Version: version.MustParse("1.33"), Default: false, PreRelease: featuregate.Alpha},
 		{Version: version.MustParse("1.35"), Default: true, PreRelease: featuregate.Beta},
+	},
+
+	PSINodeCondition: {
+		{Version: version.MustParse("1.36"), Default: false, PreRelease: featuregate.Alpha},
 	},
 
 	PortForwardWebsockets: {

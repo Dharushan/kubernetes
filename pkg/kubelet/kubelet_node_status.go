@@ -693,11 +693,20 @@ func (kl *Kubelet) defaultNodeStatusFuncs() []func(context.Context, *v1.Node) er
 		nodestatus.RuntimeHandlers(kl.runtimeState.runtimeHandlers),
 		nodestatus.NodeFeatures(kl.runtimeState.runtimeFeatures),
 	)
-
 	setters = append(setters,
 		nodestatus.MemoryPressureCondition(kl.clock.Now, kl.evictionManager.IsUnderMemoryPressure, kl.recordNodeStatusEvent),
 		nodestatus.DiskPressureCondition(kl.clock.Now, kl.evictionManager.IsUnderDiskPressure, kl.recordNodeStatusEvent),
 		nodestatus.PIDPressureCondition(kl.clock.Now, kl.evictionManager.IsUnderPIDPressure, kl.recordNodeStatusEvent),
+	)
+
+	if utilfeature.DefaultFeatureGate.Enabled(features.PSINodeCondition) {
+		setters = append(setters,
+			nodestatus.PSICondition(kl.clock.Now, v1.NodeSystemMemoryContentionPressure, kl.isUnderSystemMemoryPressure, kl.recordNodeStatusEvent),
+			nodestatus.PSICondition(kl.clock.Now, v1.NodeSystemDiskContentionPressure, kl.isUnderSystemDiskPressure, kl.recordNodeStatusEvent),
+		)
+	}
+
+	setters = append(setters,
 		nodestatus.ReadyCondition(kl.clock.Now, kl.runtimeState.runtimeErrors, kl.runtimeState.networkErrors, kl.runtimeState.storageErrors,
 			kl.containerManager.Status, kl.shutdownManager.ShutdownStatus, kl.recordNodeStatusEvent, kl.supportLocalStorageCapacityIsolation()),
 		nodestatus.VolumesInUse(kl.volumeManager.ReconcilerStatesHasBeenSynced, kl.volumeManager.GetVolumesInUse),
@@ -708,6 +717,36 @@ func (kl *Kubelet) defaultNodeStatusFuncs() []func(context.Context, *v1.Node) er
 		kl.recordNodeSchedulableEvent,
 	)
 	return setters
+}
+
+// isUnderSystemMemoryPressure returns true if the node is under System memory contention pressure.
+func (kl *Kubelet) isUnderSystemMemoryPressure() bool {
+	if !utilfeature.DefaultFeatureGate.Enabled(features.PSINodeCondition) || kl.kubeletConfiguration.SystemMemoryContentionThreshold == 0.0 {
+		return false
+	}
+	stats, _, err := kl.StatsProvider.GetCgroupStats("/", false)
+	if err != nil || stats == nil || stats.Memory == nil || stats.Memory.PSI == nil {
+		return false
+	}
+	psi := stats.Memory.PSI.Some
+	// PSI metrics are reported as percentages (0-100), config is 0.0-1.0
+	threshold := kl.kubeletConfiguration.SystemMemoryContentionThreshold * 100
+	return psi.Avg10 >= threshold || psi.Avg60 >= threshold
+}
+
+// isUnderSystemDiskPressure returns true if the node is under System disk contention pressure.
+func (kl *Kubelet) isUnderSystemDiskPressure() bool {
+	if !utilfeature.DefaultFeatureGate.Enabled(features.PSINodeCondition) || kl.kubeletConfiguration.SystemDiskContentionThreshold == 0.0 {
+		return false
+	}
+	stats, _, err := kl.StatsProvider.GetCgroupStats("/", false)
+	if err != nil || stats == nil || stats.IO == nil || stats.IO.PSI == nil {
+		return false
+	}
+	psi := stats.IO.PSI.Some
+	// PSI metrics are reported as percentages (0-100), config is 0.0-1.0
+	threshold := kl.kubeletConfiguration.SystemDiskContentionThreshold * 100
+	return psi.Avg10 >= threshold || psi.Avg60 >= threshold
 }
 
 // Validate given node IP belongs to the current host
