@@ -18,6 +18,7 @@ package testing
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/url"
 	"reflect"
@@ -235,6 +236,28 @@ func (f *FakeRuntime) GetPods(_ context.Context, all bool) ([]*kubecontainer.Pod
 		}
 	}
 	return pods, f.Err
+}
+
+func (f *FakeRuntime) GetPod(_ context.Context, podUID types.UID) (*kubecontainer.Pod, error) {
+	f.Lock()
+	defer f.Unlock()
+
+	if f.Err != nil {
+		return nil, f.Err
+	}
+
+	for _, fakePod := range f.PodList {
+		if fakePod.Pod.ID == podUID {
+			return fakePod.Pod, nil
+		}
+	}
+	for _, fakePod := range f.AllPodList {
+		if fakePod.Pod.ID == podUID {
+			return fakePod.Pod, nil
+		}
+	}
+	return nil, fmt.Errorf("[FakeRuntime] Pod %s NotFound", podUID)
+
 }
 
 func (f *FakeRuntime) SyncPod(_ context.Context, pod *v1.Pod, _ *kubecontainer.PodStatus, _ []v1.Secret, backOff *flowcontrol.Backoff, _ bool) (result kubecontainer.PodSyncResult) {

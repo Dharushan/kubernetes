@@ -25,7 +25,6 @@ import (
 
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"k8s.io/apimachinery/pkg/util/wait"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	runtimeapi "k8s.io/cri-api/pkg/apis/runtime/v1"
 	"k8s.io/klog/v2"
@@ -65,7 +64,7 @@ type GenericPLEG struct {
 	clock clock.Clock
 	// Pods that failed to have their status retrieved during a relist. These pods will be
 	// retried during the next relisting.
-	podsToReinspect map[types.UID]*kubecontainer.Pod
+	podsToReinspect sync.Map // map: podUID -> empty
 	// Stop the Generic PLEG by closing the channel.
 	stopCh chan struct{}
 	// Locks the relisting of the Generic PLEG
@@ -77,11 +76,8 @@ type GenericPLEG struct {
 	// Indicates relisting related parameters
 	relistDuration *RelistDuration
 	// logger is used for contextual logging
-	logger klog.Logger
-	// watchConditions tracks pod watch conditions, guarded by watchConditionsLock
-	// watchConditions is a map of pod UID -> condition key -> condition
-	watchConditions     map[types.UID]map[string]versionedWatchCondition
-	watchConditionsLock sync.Mutex
+	logger         klog.Logger
+	relistRequests chan relistRequest
 }
 
 type versionedWatchCondition struct {
@@ -89,6 +85,9 @@ type versionedWatchCondition struct {
 	condition WatchCondition
 	version   uint32
 }
+
+// Empty placeholder value for podsToReinspect (shared pointer reduces allocations).
+var empty = &struct{}{}
 
 // plegContainerState has a one-to-one mapping to the
 // kubecontainer.State except for the non-existent state. This state
@@ -118,6 +117,11 @@ func convertState(state kubecontainer.State) plegContainerState {
 	}
 }
 
+type relistRequest struct {
+	podUID    types.UID
+	timestamp time.Time
+}
+
 type podRecord struct {
 	old     *kubecontainer.Pod
 	current *kubecontainer.Pod
@@ -133,14 +137,14 @@ func NewGenericPLEG(logger klog.Logger, runtime kubecontainer.Runtime, eventChan
 		panic("cache cannot be nil")
 	}
 	return &GenericPLEG{
-		logger:          logger,
-		relistDuration:  relistDuration,
-		runtime:         runtime,
-		eventChannel:    eventChannel,
-		podRecords:      make(podRecords),
-		cache:           cache,
-		clock:           clock,
-		watchConditions: make(map[types.UID]map[string]versionedWatchCondition),
+		logger:         logger,
+		relistDuration: relistDuration,
+		runtime:        runtime,
+		eventChannel:   eventChannel,
+		podRecords:     make(podRecords),
+		cache:          cache,
+		clock:          clock,
+		relistRequests: make(chan relistRequest, 20),
 	}
 }
 
@@ -158,7 +162,48 @@ func (g *GenericPLEG) Start() {
 	if !g.isRunning {
 		g.isRunning = true
 		g.stopCh = make(chan struct{})
-		go wait.Until(g.Relist, g.relistDuration.RelistPeriod, g.stopCh)
+		// go wait.Until(g.Relist, g.relistDuration.RelistPeriod, g.stopCh)
+		go g.workerLoop()
+	}
+}
+
+func (g *GenericPLEG) workerLoop() {
+	defer g.logger.V(2).Info("GenericPLEG shut down")
+
+	globalRelistTimer := g.clock.NewTimer(g.relistDuration.RelistPeriod)
+	defer globalRelistTimer.Stop()
+	for {
+		// Use non-blocking selects for prioritized selection.
+
+		// First priority: stopCh
+		select {
+		case <-g.stopCh:
+			return
+		default:
+		}
+
+		// Second priority: global Relist
+		select {
+		case <-globalRelistTimer.C():
+			g.Relist()
+			globalRelistTimer.Reset(g.relistDuration.RelistPeriod)
+			continue
+		default:
+		}
+
+		// Fallback: blocking select
+		select {
+		case <-g.stopCh:
+			return
+		case <-globalRelistTimer.C():
+			g.Relist()
+			globalRelistTimer.Reset(g.relistDuration.RelistPeriod)
+		case req := <-g.relistRequests:
+			if req.timestamp.After(g.getRelistTime()) {
+				// The request hasn't already been served by the global relist.
+				g.relistPod(req.podUID)
+			}
+		}
 	}
 }
 
@@ -261,9 +306,6 @@ func (g *GenericPLEG) Relist() {
 	// update running pod and container count
 	updateRunningPodAndContainerMetrics(pods)
 	g.podRecords.setCurrent(pods)
-	g.cleanupOrphanedWatchConditions()
-
-	needsReinspection := make(map[types.UID]*kubecontainer.Pod)
 
 	for pid := range g.podRecords {
 		// Compare the old and the current pods, and generate events.
@@ -277,10 +319,9 @@ func (g *GenericPLEG) Relist() {
 			events = append(events, containerEvents...)
 		}
 
-		watchConditions := g.getPodWatchConditions(pid)
-		_, reinspect := g.podsToReinspect[pid]
+		_, reinspect := g.podsToReinspect.LoadAndDelete(pid)
 
-		if len(events) == 0 && len(watchConditions) == 0 && !reinspect {
+		if len(events) == 0 && !reinspect {
 			// Nothing else needed for this pod.
 			continue
 		}
@@ -300,7 +341,7 @@ func (g *GenericPLEG) Relist() {
 			g.logger.V(4).Info("PLEG: Ignoring events for pod", "pod", klog.KRef(pod.Namespace, pod.Name), "err", err)
 
 			// make sure we try to reinspect the pod during the next relisting
-			needsReinspection[pid] = pod
+			g.podsToReinspect.Store(pid, empty)
 
 			continue
 		} else if utilfeature.DefaultFeatureGate.Enabled(features.EventedPLEG) {
@@ -309,19 +350,9 @@ func (g *GenericPLEG) Relist() {
 			}
 		}
 
-		var completedConditions []versionedWatchCondition
-		for _, condition := range watchConditions {
-			if condition.condition(status) {
-				// condition was met: add it to the list of completed conditions.
-				completedConditions = append(completedConditions, condition)
-			}
-		}
-		if len(completedConditions) > 0 {
-			g.completeWatchConditions(pid, completedConditions)
-			// If at least 1 condition completed, emit a ConditionMet event to trigger a pod sync.
-			// We only emit 1 event even if multiple conditions are met, since SyncPod reevaluates
-			// all containers in the pod with the latest status.
-			events = append(events, &PodLifecycleEvent{ID: pid, Type: ConditionMet})
+		if len(events) == 0 {
+			// Make sure we always trigger a PodSync after a full reinspection.
+			events = append(events, &PodLifecycleEvent{ID: pid, Type: PodSync})
 		}
 
 		// Update the internal storage and send out the events.
@@ -363,9 +394,115 @@ func (g *GenericPLEG) Relist() {
 	// Update the cache timestamp.  This needs to happen *after*
 	// all pods have been properly updated in the cache.
 	g.cache.UpdateTime(timestamp)
+}
 
-	// make sure we retain the list of pods that need reinspecting the next time relist is called
-	g.podsToReinspect = needsReinspection
+func (g *GenericPLEG) relistPod(podUID types.UID) {
+	g.relistLock.Lock()
+	defer g.relistLock.Unlock()
+
+	ctx := context.Background()
+
+	g.logger.V(5).Info("GenericPLEG: Relisting Pod", "podUID", podUID)
+
+	// TODO: pod relist metrics
+
+	timestamp := g.clock.Now()
+	pod, err := g.runtime.GetPod(ctx, podUID)
+	if err != nil {
+		g.logger.Error(err, "GenericPLEG: Unable to retrieve pod", "podUID", podUID)
+		return
+	}
+
+	// Update current pod record
+	if pr, ok := g.podRecords[pod.ID]; ok {
+		pr.current = pod
+	} else {
+		g.podRecords[pod.ID] = &podRecord{current: pod}
+	}
+
+	// TODO: the following is verbatim from the per-pod loop of Relist; extract to a shared function.
+
+	oldPod := g.podRecords.getOld(podUID)
+	// Get all containers in the old and the new pod.
+	allContainers := getContainersFromPods(oldPod, pod)
+	var events []*PodLifecycleEvent
+	for _, container := range allContainers {
+		containerEvents := computeEvents(g.logger, oldPod, pod, &container.ID)
+		events = append(events, containerEvents...)
+	}
+
+	_, reinspect := g.podsToReinspect.LoadAndDelete(podUID)
+
+	if len(events) == 0 && !reinspect {
+		// Nothing else needed for this pod, just update it's observed time.
+		g.cache.SetObservedTime(podUID, timestamp)
+		return
+	}
+
+	// updateCache() will inspect the pod and update the cache. If an
+	// error occurs during the inspection, we want PLEG to retry again
+	// in the next relist. To achieve this, we do not update the
+	// associated podRecord of the pod, so that the change will be
+	// detect again in the next relist.
+	// TODO: If many pods changed during the same relist period,
+	// inspecting the pod and getting the PodStatus to update the cache
+	// serially may take a while. We should be aware of this and
+	// parallelize if needed.
+	status, updated, err := g.updateCache(ctx, pod, podUID)
+	if err != nil {
+		// Rely on updateCache calling GetPodStatus to log the actual error.
+		g.logger.V(4).Info("PLEG: Ignoring events for pod", "pod", klog.KRef(pod.Namespace, pod.Name), "err", err)
+
+		// make sure we try to reinspect the pod during the next relisting
+		g.podsToReinspect.Store(podUID, empty)
+		return
+	} else if utilfeature.DefaultFeatureGate.Enabled(features.EventedPLEG) {
+		if !updated {
+			return
+		}
+	}
+
+	if len(events) == 0 {
+		// Make sure we always trigger a PodSync after a full reinspection.
+		events = append(events, &PodLifecycleEvent{ID: podUID, Type: PodSync})
+	}
+
+	// Update the internal storage and send out the events.
+	g.podRecords.update(podUID)
+
+	// TODO: refactor the following to a shared helper
+
+	// Map from containerId to exit code; used as a temporary cache for lookup
+	containerExitCode := make(map[string]int)
+
+	for i := range events {
+		// Filter out events that are not reliable and no other components use yet.
+		if events[i].Type == ContainerChanged {
+			continue
+		}
+		select {
+		case g.eventChannel <- events[i]:
+		default:
+			metrics.PLEGDiscardEvents.Inc()
+			g.logger.Error(nil, "Event channel is full, discard this relist() cycle event")
+		}
+		// Log exit code of containers when they finished in a particular event
+		if events[i].Type == ContainerDied {
+			// Fill up containerExitCode map for ContainerDied event when first time appeared
+			if len(containerExitCode) == 0 && pod != nil {
+				if err == nil {
+					for _, containerStatus := range status.ContainerStatuses {
+						containerExitCode[containerStatus.ID.ID] = containerStatus.ExitCode
+					}
+				}
+			}
+			if containerID, ok := events[i].Data.(string); ok {
+				if exitCode, ok := containerExitCode[containerID]; ok && pod != nil {
+					g.logger.V(2).Info("Generic (PLEG): container finished", "podID", pod.ID, "containerID", containerID, "exitCode", exitCode)
+				}
+			}
+		}
+	}
 }
 
 func getContainersFromPods(pods ...*kubecontainer.Pod) []*kubecontainer.Container {
@@ -484,86 +621,15 @@ func (g *GenericPLEG) updateCache(ctx context.Context, pod *kubecontainer.Pod, p
 	return status, g.cache.Set(pod.ID, status, err, timestamp), err
 }
 
-// SetPodWatchCondition flags the pod for reinspection on every Relist iteration until the watch
-// condition is met. The condition is keyed so it can be updated before the condition
-// is met.
-func (g *GenericPLEG) SetPodWatchCondition(podUID types.UID, conditionKey string, condition WatchCondition) {
-	g.watchConditionsLock.Lock()
-	defer g.watchConditionsLock.Unlock()
-
-	conditions, ok := g.watchConditions[podUID]
-	if !ok {
-		conditions = make(map[string]versionedWatchCondition)
+func (g *GenericPLEG) RequestRelist(podUID types.UID, reinspect bool) {
+	if reinspect {
+		g.podsToReinspect.Store(podUID, empty)
 	}
 
-	versioned, found := conditions[conditionKey]
-	if found {
-		// Watch condition was already set. Increment its version & update the condition function.
-		versioned.version++
-		versioned.condition = condition
-		conditions[conditionKey] = versioned
-	} else {
-		conditions[conditionKey] = versionedWatchCondition{
-			key:       conditionKey,
-			condition: condition,
-		}
-	}
-
-	g.watchConditions[podUID] = conditions
-}
-
-// getPodWatchConditions returns a list of the active watch conditions for the pod.
-func (g *GenericPLEG) getPodWatchConditions(podUID types.UID) []versionedWatchCondition {
-	g.watchConditionsLock.Lock()
-	defer g.watchConditionsLock.Unlock()
-
-	podConditions, ok := g.watchConditions[podUID]
-	if !ok {
-		return nil
-	}
-
-	// Flatten the map into a list of conditions. This also serves to create a copy, so the lock can
-	// be released.
-	conditions := make([]versionedWatchCondition, 0, len(podConditions))
-	for _, condition := range podConditions {
-		conditions = append(conditions, condition)
-	}
-	return conditions
-}
-
-// completeWatchConditions removes the completed watch conditions, unless they have been updated
-// since the condition was checked.
-func (g *GenericPLEG) completeWatchConditions(podUID types.UID, completedConditions []versionedWatchCondition) {
-	g.watchConditionsLock.Lock()
-	defer g.watchConditionsLock.Unlock()
-
-	conditions, ok := g.watchConditions[podUID]
-	if !ok {
-		// Pod was deleted, nothing to do.
-		return
-	}
-
-	for _, completed := range completedConditions {
-		condition := conditions[completed.key]
-		// Only clear the condition if it has not been updated.
-		if condition.version == completed.version {
-			delete(conditions, completed.key)
-		}
-	}
-	g.watchConditions[podUID] = conditions
-}
-
-// cleanupOrphanedWatchConditions purges the watchConditions map of any pods that were removed from
-// the pod records. Events are not emitted for removed pods.
-func (g *GenericPLEG) cleanupOrphanedWatchConditions() {
-	g.watchConditionsLock.Lock()
-	defer g.watchConditionsLock.Unlock()
-
-	for podUID := range g.watchConditions {
-		if g.podRecords.getCurrent(podUID) == nil {
-			// Pod was deleted, remove it from the watch conditions.
-			delete(g.watchConditions, podUID)
-		}
+	select {
+	case g.relistRequests <- relistRequest{podUID, time.Now()}:
+	default:
+		g.logger.Error(nil, "Relist request channel full; dropping relist requset", "podUID", podUID)
 	}
 }
 

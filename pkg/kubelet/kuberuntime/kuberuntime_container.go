@@ -618,13 +618,17 @@ func (m *kubeGenericRuntimeManager) convertToKubeContainerStatus(ctx context.Con
 	return cStatus
 }
 
+func (m *kubeGenericRuntimeManager) getPodContainers(ctx context.Context, podUID kubetypes.UID) ([]*runtimeapi.Container, error) {
+	return m.runtimeService.ListContainers(ctx, &runtimeapi.ContainerFilter{
+		LabelSelector: map[string]string{kubelettypes.KubernetesPodUIDLabel: string(podUID)},
+	})
+}
+
 // getPodContainerStatuses gets all containers' statuses for the pod.
 func (m *kubeGenericRuntimeManager) getPodContainerStatuses(ctx context.Context, uid kubetypes.UID, name, namespace, activePodSandboxID string) ([]*kubecontainer.Status, []*kubecontainer.Status, error) {
 	logger := klog.FromContext(ctx)
 	// Select all containers of the given pod.
-	containers, err := m.runtimeService.ListContainers(ctx, &runtimeapi.ContainerFilter{
-		LabelSelector: map[string]string{kubelettypes.KubernetesPodUIDLabel: string(uid)},
-	})
+	containers, err := m.getPodContainers(ctx, uid)
 	if err != nil {
 		logger.Error(err, "ListContainers error")
 		return nil, nil, err
