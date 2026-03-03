@@ -1103,9 +1103,7 @@ func (m *kubeGenericRuntimeManager) computeInitContainerActions(ctx context.Cont
 			continue
 		}
 
-		if isPreviouslyInitialized && !podutil.IsRestartableInitContainer(container) {
-			// after initialization, only restartable init containers need to be kept
-			// running
+		if isPreviouslyInitialized {
 			continue
 		}
 
@@ -1186,11 +1184,11 @@ func (m *kubeGenericRuntimeManager) computeInitContainerActions(ctx context.Cont
 						break
 					}
 				}
+			}
 
-				if !m.computePodResizeAction(ctx, pod, i, true, status, changes) {
-					// computePodResizeAction updates 'changes' if resize policy requires restarting this container
-					break
-				}
+			if !m.computePodResizeAction(ctx, pod, i, true, status, changes) {
+				// computePodResizeAction updates 'changes' if resize policy requires restarting this container
+				break
 			}
 
 		// If the init container failed and the restart policy is Never, the pod is terminal.

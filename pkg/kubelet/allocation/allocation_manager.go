@@ -32,7 +32,6 @@ import (
 	"k8s.io/client-go/tools/record"
 	resourcehelper "k8s.io/component-helpers/resource"
 	"k8s.io/klog/v2"
-	podutil "k8s.io/kubernetes/pkg/api/v1/pod"
 	v1qos "k8s.io/kubernetes/pkg/apis/core/v1/helper/qos"
 	"k8s.io/kubernetes/pkg/features"
 	"k8s.io/kubernetes/pkg/kubelet/allocation/state"
@@ -503,10 +502,8 @@ func allocationFromPod(pod *v1.Pod) state.PodResourceInfo {
 	}
 
 	for _, container := range pod.Spec.InitContainers {
-		if podutil.IsRestartableInitContainer(&container) {
-			alloc := *container.Resources.DeepCopy()
-			podAlloc.ContainerResources[container.Name] = alloc
-		}
+		alloc := *container.Resources.DeepCopy()
+		podAlloc.ContainerResources[container.Name] = alloc
 	}
 
 	return podAlloc
@@ -638,15 +635,4 @@ func (m *manager) getAllocatedPods(activePods []*v1.Pod) []*v1.Pod {
 		allocatedPods[i], _ = m.UpdatePodFromAllocation(pod)
 	}
 	return allocatedPods
-}
-
-func IsResizableContainer(container *v1.Container, containerType podutil.ContainerType) bool {
-	switch containerType {
-	case podutil.InitContainers:
-		return podutil.IsRestartableInitContainer(container)
-	case podutil.Containers:
-		return true
-	default:
-		return false
-	}
 }

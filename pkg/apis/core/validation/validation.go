@@ -3627,12 +3627,12 @@ func validatePullPolicy(policy core.PullPolicy, fldPath *field.Path) field.Error
 var supportedResizeResources = sets.New(core.ResourceCPU, core.ResourceMemory)
 var supportedResizePolicies = sets.New(core.NotRequired, core.RestartContainer)
 
-func validateResizePolicy(policyList []core.ContainerResizePolicy, fldPath *field.Path, podRestartPolicy *core.RestartPolicy) field.ErrorList {
+func validateResizePolicy(ctr *core.Container, fldPath *field.Path, podRestartPolicy *core.RestartPolicy) field.ErrorList {
 	allErrors := field.ErrorList{}
 
 	// validate that resource name is not repeated, supported resource names and policy values are specified
 	resources := make(map[core.ResourceName]bool)
-	for i, p := range policyList {
+	for i, p := range ctr.ResizePolicy {
 		if _, found := resources[p.ResourceName]; found {
 			allErrors = append(allErrors, field.Duplicate(fldPath.Index(i), p.ResourceName))
 		}
@@ -3653,7 +3653,10 @@ func validateResizePolicy(policyList []core.ContainerResizePolicy, fldPath *fiel
 		}
 
 		if *podRestartPolicy == core.RestartPolicyNever && p.RestartPolicy != core.NotRequired {
-			allErrors = append(allErrors, field.Invalid(fldPath, p.RestartPolicy, "must be 'NotRequired' when `restartPolicy` is 'Never'"))
+			allErrors = append(allErrors, field.Invalid(fldPath, p.RestartPolicy, "must be 'NotRequired' when pod `restartPolicy` is 'Never'"))
+		}
+		if *ctr.RestartPolicy == core.ContainerRestartPolicyNever && p.RestartPolicy != core.NotRequired {
+			allErrors = append(allErrors, field.Invalid(fldPath, p.RestartPolicy, "must be 'NotRequired' when container `restartPolicy` is 'Never'"))
 		}
 	}
 	return allErrors
@@ -3911,7 +3914,7 @@ func validateContainerCommon(ctr *core.Container, volumes map[string]core.Volume
 	allErrs = append(allErrs, ValidateVolumeDevices(ctr.VolumeDevices, volMounts, volumes, path.Child("volumeDevices"))...)
 	allErrs = append(allErrs, validatePullPolicy(ctr.ImagePullPolicy, path.Child("imagePullPolicy"))...)
 	allErrs = append(allErrs, ValidateContainerResourceRequirements(&ctr.Resources, podClaimNames, path.Child("resources"), opts)...)
-	allErrs = append(allErrs, validateResizePolicy(ctr.ResizePolicy, path.Child("resizePolicy"), podRestartPolicy)...)
+	allErrs = append(allErrs, validateResizePolicy(ctr, path.Child("resizePolicy"), podRestartPolicy)...)
 	allErrs = append(allErrs, ValidateSecurityContext(ctr.SecurityContext, path.Child("securityContext"), hostUsers)...)
 	return allErrs
 }
@@ -6299,17 +6302,12 @@ func ValidatePodResize(newPod, oldPod *core.Pod, opts PodValidationOptions) fiel
 	}
 
 	// Do not allow removing resource requests/limits on resize.
-	if utilfeature.DefaultFeatureGate.Enabled(features.SidecarContainers) {
-		for ix, ctr := range oldPod.Spec.InitContainers {
-			if !isRestartableInitContainer(&ctr) {
-				continue
-			}
-			allErrs = append(allErrs, validateContainerResize(
-				&newPod.Spec.InitContainers[ix].Resources,
-				&oldPod.Spec.InitContainers[ix].Resources,
-				newPod.Spec.InitContainers[ix].ResizePolicy,
-				specPath.Child("initContainers").Index(ix).Child("resources"))...)
-		}
+	for ix := range oldPod.Spec.InitContainers {
+		allErrs = append(allErrs, validateContainerResize(
+			&newPod.Spec.InitContainers[ix].Resources,
+			&oldPod.Spec.InitContainers[ix].Resources,
+			newPod.Spec.InitContainers[ix].ResizePolicy,
+			specPath.Child("initContainers").Index(ix).Child("resources"))...)
 	}
 	for ix := range oldPod.Spec.Containers {
 		allErrs = append(allErrs, validateContainerResize(
@@ -6332,27 +6330,18 @@ func ValidatePodResize(newPod, oldPod *core.Pod, opts PodValidationOptions) fiel
 	}
 	newPodSpecCopy.Containers = newContainers
 
-	// Ensure that only CPU and memory resources are mutable for restartable init containers.
-	// Also ensure that resources are immutable for non-restartable init containers.
+	// Ensure that only CPU and memory resources are mutable for init containers.
 	var newInitContainers []core.Container
-	if utilfeature.DefaultFeatureGate.Enabled(features.SidecarContainers) {
-		for ix, container := range newPodSpecCopy.InitContainers {
-			if isRestartableInitContainer(&container) { // restartable init container
-				dropCPUMemoryResourcesFromContainer(&container, &oldPod.Spec.InitContainers[ix])
-				if !apiequality.Semantic.DeepEqual(container, oldPod.Spec.InitContainers[ix]) {
-					// This likely means that the user has made changes to resources other than CPU and memory for sidecar container.
-					errs := field.Forbidden(specPath, "only cpu and memory resources for sidecar containers are mutable")
-					allErrs = append(allErrs, errs)
-				}
-			} else if !apiequality.Semantic.DeepEqual(container, oldPod.Spec.InitContainers[ix]) { // non-restartable init container
-				// This likely means that the user has modified resources of non-sidecar init container.
-				errs := field.Forbidden(specPath, "resources for non-sidecar init containers are immutable")
-				allErrs = append(allErrs, errs)
-			}
-			newInitContainers = append(newInitContainers, container)
+	for ix, container := range newPodSpecCopy.InitContainers {
+		dropCPUMemoryResourcesFromContainer(&container, &oldPod.Spec.InitContainers[ix])
+		if !apiequality.Semantic.DeepEqual(container, oldPod.Spec.InitContainers[ix]) {
+			// This likely means that the user has made changes to resources other than CPU and memory for sidecar container.
+			errs := field.Forbidden(specPath, "only cpu and memory resources for init or sidecar containers are mutable")
+			allErrs = append(allErrs, errs)
 		}
-		newPodSpecCopy.InitContainers = newInitContainers
+		newInitContainers = append(newInitContainers, container)
 	}
+	newPodSpecCopy.InitContainers = newInitContainers
 
 	if len(allErrs) > 0 {
 		return allErrs
