@@ -555,7 +555,7 @@ func (f *frameworkImpl) Close() error {
 
 // getValidScoreWeights makes sure that, between MultiPoint-Score plugin weights and individual Score
 // plugin weights there is not an overflow of MaxTotalScore.
-// T is the type of the plugin for which it's valid to define weight, such as Score or PlacementScore.
+// pluginType is the type of the plugin for which it's valid to define weight, such as Score or PlacementScore.
 func getValidScoreWeights(f *frameworkImpl, pluginType reflect.Type, plugins []config.Plugin) (map[string]int, error) {
 	weights := make(map[string]int)
 	var totalPriority int64
